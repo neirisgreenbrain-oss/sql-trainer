@@ -14,16 +14,23 @@ export function createEngine() {
     await db.exec(seed);
     const messages = [];
     const output = await db.exec(sql, { onNotice: notice => messages.push(notice.message) });
+    const orderedCheck = check?.startsWith('@ordered ');
+    const lastResultCheck = check?.startsWith('@last ');
+    const probe = orderedCheck || lastResultCheck ? check.slice(check.indexOf(' ') + 1) : check;
     let evaluated = output;
-    if (check && !['order', 'notice'].includes(check)) {
-      evaluated = await db.exec(check === '@refund' ? refundCheck : check);
+    if (probe && !['order', 'notice'].includes(probe)) {
+      evaluated = await db.exec(probe === '@refund' ? refundCheck : probe);
     }
-    const display = check === 'notice' ? output : (evaluated === output ? output : [...output, ...evaluated]);
+    if (lastResultCheck) {
+      const last = output.filter(block => block.fields.length > 0).at(-1);
+      evaluated = last ? [last, ...evaluated] : [];
+    }
+    const display = lastResultCheck || evaluated === output ? output : [...output, ...evaluated];
     return {
       tables: display.filter(block => block.fields.length > 0),
       affected: output.reduce((sum, block) => sum + (block.affectedRows ?? 0), 0),
       messages,
-      fingerprint: check === 'notice' ? messages : fingerprint(evaluated, check === 'order'),
+      fingerprint: check === 'notice' ? messages : fingerprint(evaluated, check === 'order' || orderedCheck || lastResultCheck),
       hasObservableResult: check === 'notice' ? messages.length > 0 : evaluated.some(r => r.fields.length > 0)
     };
   }

@@ -1,6 +1,27 @@
 import { createEngine } from './engine.mjs';
 let engine;
-let seeds;
+const seeds = new Map();
+const seedFiles = {
+  air: ['air.sql'],
+  notary: ['notary.sql'],
+  defense: ['air.sql', 'defense.sql'],
+  library: ['library.sql'],
+};
+
+function readSeed(schema) {
+  if (!seeds.has(schema)) {
+    const files = seedFiles[schema] ?? seedFiles.air;
+    seeds.set(schema, Promise.all(files.map(async file => {
+      const response = await fetch(file);
+      if (!response.ok) throw new Error('Не удалось загрузить учебную базу.');
+      return response.text();
+    })).then(parts => parts.join('\n')).catch(error => {
+      seeds.delete(schema);
+      throw error;
+    }));
+  }
+  return seeds.get(schema);
+}
 self.onmessage = async ({data}) => {
   const {id, sql, answer, check, schema, action} = data;
   try {
@@ -10,20 +31,14 @@ self.onmessage = async ({data}) => {
       self.postMessage({id,version:v.rows[0].server_version});
       return;
     }
-    seeds ??= Promise.all(['air.sql','notary.sql'].map(async file => {
-      const response = await fetch(file);
-      if (!response.ok) throw new Error('Не удалось загрузить учебную базу.');
-      return response.text();
-    }));
-    const allSeeds = await seeds;
-    const seed = allSeeds[schema === 'notary' ? 1 : 0];
+    const seed = await readSeed(schema);
     const actual = await engine.attempt(sql, seed, check);
     let matches;
     let expectedTables;
     if (answer) {
       const expected = await engine.attempt(answer, seed, check);
       matches = actual.hasObservableResult && JSON.stringify(actual.fingerprint) === JSON.stringify(expected.fingerprint);
-      expectedTables = expected.fingerprint.map(r => [r[0],r[1].length]);
+      if (check !== 'notice') expectedTables = expected.fingerprint.map(([columns, rows]) => [columns, rows.length]);
     }
     self.postMessage({id,actual,matches,expectedTables});
   } catch (e) {

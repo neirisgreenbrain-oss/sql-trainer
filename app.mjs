@@ -1,5 +1,6 @@
 import { parseCourse } from './course.mjs';
 import { examples, parseTheory, quickVisual } from './theory.mjs';
+import { questions, scoreQuiz } from './quiz.mjs';
 
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? 'NULL').replace(/[&<>"']/g, c => ({
@@ -15,12 +16,20 @@ const progress = saved.progress ?? {};
 const drafts = saved.drafts ?? {};
 let chapterNo = saved.chapterNo ?? 0;
 let taskNo = saved.taskNo ?? 0;
+let currentView = saved.currentView === 'quiz' ? 'quiz' : 'course';
+let quizAnswers = Array.isArray(saved.quizAnswers) ? saved.quizAnswers : [];
+let quizSubmitted = saved.quizSubmitted === true && questions.every((_,index) => quizAnswers[index]?.length);
+let quizBest = saved.quizBest ?? null;
 let worker;
 let requestId = 0;
 let busy = false;
 
 function save() {
-  try { localStorage.setItem(stateKey, JSON.stringify({chapterNo,taskNo,progress,drafts})); }
+  try {
+    localStorage.setItem(stateKey, JSON.stringify({
+      chapterNo,taskNo,progress,drafts,currentView,quizAnswers,quizSubmitted,quizBest
+    }));
+  }
   catch {}
 }
 
@@ -65,31 +74,37 @@ chapterNo = chapters[chapterNo] ? chapterNo : 0;
 taskNo = chapters[chapterNo].tasks[taskNo] ? taskNo : 0;
 const key = (c,t) => c + ':' + t;
 const activeKey = () => key(chapterNo,taskNo);
-function updateProgress() {
-  const completed = Object.values(progress).filter(value => value.solved).length;
+function updateProgress(showingQuiz = false) {
+  const completed = chapters.reduce((count, chapter, c) =>
+    count + chapter.tasks.filter((_, t) => progress[key(c,t)]?.solved).length, 0);
   $('#progress').textContent = 'Решено ' + completed + ' из ' + total;
+  $('#open-quiz').setAttribute('aria-pressed', String(showingQuiz));
   $('#nav').innerHTML = chapters.map((chapter,c) => {
     const count = chapter.tasks.filter((_,t) => progress[key(c,t)]?.solved).length;
-    return `<button data-chapter="${c}" ${c === chapterNo ? 'class="active" aria-current="true"' : ''}>
+    return `<button data-chapter="${c}" ${c === chapterNo && !showingQuiz ? 'class="active" aria-current="true"' : ''}>
       <span class="num">${String(c+1).padStart(2,'0')}</span>${escape(chapter.title)}
       <small>${count}/${chapter.tasks.length}</small></button>`;
   }).join('');
 }
 function render() {
+  currentView = 'course';
+  save();
   updateProgress();
   const chapter = chapters[chapterNo];
+  const mock = chapter.lab === 'Пробник';
   const lesson = theory.get(chapter.title);
   const walkthrough = examples(chapter);
   const visual = quickVisual(chapter.title);
   const task = chapter.tasks[taskNo];
   const id = activeKey();
   const item = progress[id] ?? {};
-  const level = ['Разминка','Тренировка','Задача по мотивам лабораторной'][Math.min(taskNo,2)];
+  const level = mock ? 'Задание билета' : ['Разминка','Тренировка','Самостоятельная практика'][Math.min(taskNo,2)];
   const next = taskNo + 1 < chapter.tasks.length ? 'Следующая задача →' : 'Следующая тема →';
   $('#content').innerHTML = `
     <div class="hero"><div><div class="eyebrow">${escape(chapter.lab)}</div>
     <h1>${escape(chapter.title)}<span>.</span></h1></div></div>
-    <article class="card lesson" aria-labelledby="theory-title">
+    ${chapterNo === 0 ? `<p class="note">Начните с чтения таблиц и двигайтесь по темам. После базового SQL решите задачи по каталогу, повторите защиту, пройдите тест по теории и решите контрольный билет с пустого редактора.</p>` : ''}
+    ${mock ? `<p class="note">${escape(chapter.theory)}</p>` : `<article class="card lesson" aria-labelledby="theory-title">
       <h2 id="theory-title">Теория на пальцах</h2>
       <p class="lesson-intro">${escape(lesson.intro)}</p>
       ${visual ? visualMarkup(visual) : ''}
@@ -108,7 +123,7 @@ function render() {
         <div class="result" id="demo" aria-live="polite"></div>
       </section>
       <a class="practice-link" href="#practice">Перейти к практике ↓</a>
-    </article>
+    </article>`}
     <div class="grid">
       <div>
         <article class="card"><h2>Таблицы и данные</h2>
@@ -124,10 +139,10 @@ function render() {
         <div class="actions" aria-label="Задачи темы">${chapter.tasks.map((_,t) => `<button class="action ${t === taskNo ? '' : 'secondary'}" data-task="${t}" aria-pressed="${t === taskNo}">${t+1}${progress[key(chapterNo,t)]?.solved ? ' ✓' : ''}</button>`).join('')}</div>
         <p class="label">${level}</p><p class="prompt">${escape(task.prompt)}</p>
         <label for="sql">Ваш SQL</label>
-        <textarea id="sql" spellcheck="false" placeholder="Напишите запрос…">${escape(drafts[id] ?? '')}</textarea>
+        <textarea id="sql" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Напишите запрос…">${escape(drafts[id] ?? '')}</textarea>
         <div class="actions"><button class="action" id="check">Проверить ответ</button><button class="action secondary" id="run">Выполнить</button></div>
         <p class="muted">Ctrl + Enter · выполнить запрос</p>
-        <details><summary>Подсказка</summary><p>${escape(task.hint)}</p></details>
+        ${mock ? '' : `<details><summary>Подсказка</summary><p>${escape(task.hint)}</p></details>`}
         <div id="solution">${solutionMarkup(task,item)}</div>
         <div id="feedback" aria-live="polite"></div><div id="result" class="result"></div>
         ${chapterNo === chapters.length-1 && taskNo === chapter.tasks.length-1 ? '' : `<div class="actions advance"><button class="action secondary" id="next">${next}</button></div>`}
@@ -150,7 +165,7 @@ function render() {
     });
     if (runImmediately) inspect(example, '#demo');
   }
-  showStep(0);
+  if (!mock) showStep(0);
   document.querySelectorAll('[data-demo]').forEach(button => {
     button.onclick = () => {
       if (!busy) showStep(Number(button.dataset.demo), true);
@@ -163,6 +178,84 @@ function render() {
     else { chapterNo++; taskNo = 0; }
     save();render();window.scrollTo(0,0);
   });
+}
+
+function renderQuiz() {
+  currentView = 'quiz';
+  save();
+  updateProgress(true);
+  $('#content').innerHTML = `
+    <div class="hero"><h1>Тест по теории<span>.</span></h1></div>
+    <p>Ответьте на все вопросы. Черновик и результат сохраняются в этом браузере.</p>
+    <p id="quiz-best" class="muted">${quizBest === null ? '' : 'Лучший результат — ' + quizBest + ' из ' + questions.length + '.'}</p>
+    <form id="quiz">
+      ${questions.map(([prompt, options, correct], index) => `
+        <fieldset class="card quiz-question" data-question="${index}">
+          <legend>${index + 1}. ${escape(prompt)}</legend>
+          ${options.map((option, choice) => `
+            <label><input type="${correct.length > 1 ? 'checkbox' : 'radio'}" name="q${index}" value="${choice}" ${quizAnswers[index]?.includes(choice) ? 'checked' : ''}>
+            <span>${escape(option)}</span></label>`).join('')}
+          <div data-review hidden></div>
+        </fieldset>`).join('')}
+      <p id="quiz-result" role="status" tabindex="-1"></p>
+      <div class="actions">
+        <button type="submit" class="action">Проверить тест</button>
+        <button type="button" class="action secondary" id="retry-quiz" hidden>Пройти заново</button>
+        <button type="button" class="action secondary" id="back-to-course">Вернуться к SQL</button>
+      </div>
+    </form>`;
+  const form = $('#quiz');
+  const status = $('#quiz-result');
+  function readAnswers() {
+    const data = new FormData(form);
+    return questions.map((_, index) => data.getAll('q' + index).map(Number));
+  }
+  form.onchange = () => {
+    quizAnswers = readAnswers();
+    save();
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (quizSubmitted) return;
+    quizAnswers = readAnswers();
+    save();
+    const missing = quizAnswers.findIndex(selected => selected.length === 0);
+    if (missing !== -1) {
+      status.textContent = 'Ответьте на вопрос ' + (missing + 1) + '.';
+      form.querySelector('[data-question="' + missing + '"] input').focus();
+      return;
+    }
+    quizSubmitted = true;
+    showQuizResults();
+    save();
+    status.focus();
+  };
+  function showQuizResults() {
+    const results = scoreQuiz(quizAnswers);
+    const score = results.filter(Boolean).length;
+    quizBest = Math.max(quizBest ?? 0, score);
+    $('#quiz-best').textContent = 'Лучший результат — ' + quizBest + ' из ' + questions.length + '.';
+    status.textContent = 'Верных ответов ' + score + ' из ' + questions.length + '.';
+    results.forEach((passed, index) => {
+      const review = form.querySelector('[data-question="' + index + '"] [data-review]');
+      const [, options, correct, explanation] = questions[index];
+      review.className = 'feedback ' + (passed ? 'success' : 'error');
+      review.textContent = (passed ? 'Верно. ' : 'Правильный выбор — ' +
+        correct.map(choice => options[choice]).join(' / ') + '. ') + explanation;
+      review.hidden = false;
+    });
+    form.querySelectorAll('input').forEach(input => { input.disabled = true; });
+    form.querySelector('[type="submit"]').hidden = true;
+    $('#retry-quiz').hidden = false;
+  }
+  if (quizSubmitted) showQuizResults();
+  $('#retry-quiz').onclick = () => {
+    quizSubmitted = false;
+    quizAnswers = [];
+    renderQuiz();
+    window.scrollTo(0,0);
+  };
+  $('#back-to-course').onclick = () => { render(); window.scrollTo(0,0); };
 }
 function visualMarkup({caption,columns,rows,selectedColumn,selectedRows,note}) {
   const head = columns.map((col,i) => `<th scope="col" ${i === selectedColumn ? 'class="marked"' : ''}>${escape(col)}</th>`).join('');
@@ -177,12 +270,16 @@ function visualMarkup({caption,columns,rows,selectedColumn,selectedRows,note}) {
 }
 function solutionMarkup(task,item) {
   return item.attempted
-    ? `<details><summary>Правильное решение</summary><pre>${escape(task.answer)}</pre><p>${escape(task.hint)}</p></details>`
+    ? `<details><summary>Разбор решения</summary><pre>${escape(task.answer)}</pre><p>${escape(task.hint)}</p></details>`
     : '<p class="muted">Решение откроется после первой проверки вашего запроса.</p>';
 }
 function tableNames() {
-  if (chapters[chapterNo].lab === 'РГЗ') {
+  const schema = chapters[chapterNo].schema;
+  if (schema === 'notary') {
     return ['notary','employee','client','act_type','estate_case','notarial_act','document','payment','contract','appointment','act_party'];
+  }
+  if (schema === 'library') {
+    return ['book','author','loan','reading','reader','narrator','book_narrator'];
   }
   return ['passenger','ticket','flight','booking','route','country','city','airport','airplane','seat','boarding','history'];
 }
@@ -212,7 +309,7 @@ async function run(payload,target,display) {
   busy = true;
   feedback(target,'PostgreSQL выполняет запрос…');
   try {
-    const schema = chapters[chapterNo].lab === 'РГЗ' ? 'notary' : 'air';
+    const schema = chapters[chapterNo].schema;
     const result = await request({...payload,schema});
     if (result.error) {
       feedback(target,[result.error,result.detail,result.hint].filter(Boolean).join(' · '),'error');
@@ -263,7 +360,11 @@ document.addEventListener('click', event => {
   save();render();
   if (chapter) window.scrollTo(0,0);
 });
-render();
+$('#open-quiz').onclick = () => {
+  if (!busy) { renderQuiz(); window.scrollTo(0,0); }
+};
+if (currentView === 'quiz') renderQuiz();
+else render();
 request({action:'version'}).then(({version,error}) => {
   $('#engine').textContent = version ? 'PostgreSQL ' + version + ' · PGlite' : error;
 }).catch(e => { $('#engine').textContent=e.message; });
