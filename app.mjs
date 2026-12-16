@@ -69,6 +69,7 @@ function request(payload) {
 const [courseResponse, theoryResponse] = await Promise.all([fetch('course.txt'), fetch('theory.txt')]);
 const chapters = parseCourse(await courseResponse.text());
 const theory = parseTheory(await theoryResponse.text());
+const expressChapter = chapters.findIndex(chapter => chapter.title === 'Экспресс РГЗ');
 const total = chapters.reduce((n,chapter) => n + chapter.tasks.length,0);
 chapterNo = chapters[chapterNo] ? chapterNo : 0;
 taskNo = chapters[chapterNo].tasks[taskNo] ? taskNo : 0;
@@ -79,6 +80,7 @@ function updateProgress(showingQuiz = false) {
     count + chapter.tasks.filter((_, t) => progress[key(c,t)]?.solved).length, 0);
   $('#progress').textContent = 'Решено ' + completed + ' из ' + total;
   $('#open-quiz').setAttribute('aria-pressed', String(showingQuiz));
+  $('#open-express').setAttribute('aria-pressed', String(!showingQuiz && chapterNo === expressChapter));
   $('#nav').innerHTML = chapters.map((chapter,c) => {
     const count = chapter.tasks.filter((_,t) => progress[key(c,t)]?.solved).length;
     return `<button data-chapter="${c}" ${c === chapterNo && !showingQuiz ? 'class="active" aria-current="true"' : ''}>
@@ -91,6 +93,7 @@ function render() {
   save();
   updateProgress();
   const chapter = chapters[chapterNo];
+  const express = chapterNo === expressChapter;
   const mock = chapter.lab === 'Пробник';
   const lesson = theory.get(chapter.title);
   const walkthrough = examples(chapter);
@@ -98,11 +101,13 @@ function render() {
   const task = chapter.tasks[taskNo];
   const id = activeKey();
   const item = progress[id] ?? {};
-  const level = mock ? 'Задание билета' : ['Разминка','Тренировка','Самостоятельная практика'][Math.min(taskNo,2)];
+  const level = mock ? 'Задание билета' : express ? 'Шаг ' + (taskNo + 1) + ' из ' + chapter.tasks.length
+    : ['Разминка','Тренировка','Самостоятельная практика'][Math.min(taskNo,2)];
   const next = taskNo + 1 < chapter.tasks.length ? 'Следующая задача →' : 'Следующая тема →';
   $('#content').innerHTML = `
     <div class="hero"><div><div class="eyebrow">${escape(chapter.lab)}</div>
     <h1>${escape(chapter.title)}<span>.</span></h1></div></div>
+    ${express ? `<p class="note">Если до защиты 5 минут, откройте <a href="#practice" data-task="1">задачу 2</a> и объясните вслух, почему неоплаченные действия остаются в результате.</p>` : ''}
     ${chapterNo === 0 ? `<p class="note">Начните с чтения таблиц и двигайтесь по темам. После базового SQL решите задачи по каталогу, повторите защиту, пройдите тест по теории и решите контрольный билет с пустого редактора.</p>` : ''}
     ${mock ? `<p class="note">${escape(chapter.theory)}</p>` : `<article class="card lesson" aria-labelledby="theory-title">
       <h2 id="theory-title">Теория на пальцах</h2>
@@ -341,7 +346,7 @@ async function execute(checkAnswer) {
       if (!checkAnswer) { $('#feedback').innerHTML=''; return; }
       if (matches) {
         progress[id].solved = true; save();updateProgress();
-        document.querySelector(`[data-task="${taskNo}"]`).textContent = (taskNo+1)+' ✓';
+        document.querySelector(`button[data-task="${taskNo}"]`).textContent = (taskNo+1)+' ✓';
         feedback('#feedback','Верно. Результат совпал с эталоном на учебной базе.','success');
       } else {
         const shape = task.check !== 'notice' && expectedTables?.[0]
@@ -363,6 +368,23 @@ document.addEventListener('click', event => {
 $('#open-quiz').onclick = () => {
   if (!busy) { renderQuiz(); window.scrollTo(0,0); }
 };
+function selectExpressChapter() {
+  if (chapterNo !== expressChapter) {
+    chapterNo = expressChapter;
+    taskNo = 0;
+  }
+}
+$('#open-express').onclick = () => {
+  if (busy || expressChapter === -1) return;
+  selectExpressChapter();
+  render();
+  window.scrollTo(0,0);
+};
+if (location.hash === '#express-rgz' && expressChapter !== -1) {
+  selectExpressChapter();
+  currentView = 'course';
+  history.replaceState(null, '', location.pathname + location.search);
+}
 if (currentView === 'quiz') renderQuiz();
 else render();
 request({action:'version'}).then(({version,error}) => {
