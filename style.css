@@ -14,7 +14,7 @@ main{width:calc(100% - 265px);margin-left:265px;padding-left:4%;padding-right:4%
 .command h3 code{color:#21694f}.recipe{max-width:100%;margin-bottom:20px!important}
 .walkthrough{border-top:1px solid #e3eee8;padding-top:20px;margin-top:22px}
 .walkthrough [aria-pressed=true]{background:#1f6b58;color:white}
-.walkthrough pre{overflow-wrap:anywhere}.practice-link{display:inline-block;margin-top:8px;font-size:14px;font-weight:700}
+.walkthrough pre{overflow-wrap:anywhere}
 #practice{scroll-margin:20px}
 @media(max-width:700px){.command-list{grid-template-columns:1fr}}
 .quick-visual{margin:18px 0;padding:14px;border:1px solid #dfece4;border-radius:12px;background:#fbfdfb}
@@ -53,4 +53,14 @@ main{width:calc(100% - 265px);margin-left:265px;padding-left:4%;padding-right:4%
   .quiz-link { margin-top: 12px; width: auto; }
   .quiz-question { padding: 16px; }
   textarea { font-size: 16px; }
+}
+
+#jump-practice { flex-shrink: 0; }
+.reference > summary, .data-panel > summary { font-size: 15px; color: #245b4d; }
+.grid { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; }
+.data-panel { margin-top: 0; }
+#practice h2:focus-visible { outline: 2px solid #1f6b58; outline-offset: 4px; }
+@media (max-width: 850px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .hero { flex-wrap: wrap; gap: 8px; }
 }

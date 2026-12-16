@@ -65,23 +65,82 @@ const steps = {
   'Множества и CTE': [
     ['Первый список','У маршрутов есть аэропорты вылета. Некоторые встречаются несколько раз.','SELECT departure_airport_id AS airport_id FROM route;'],
     ['Складываем с повторами','UNION ALL дописывает к списку аэропорты прилёта.','SELECT departure_airport_id AS airport_id FROM route UNION ALL SELECT arrival_airport_id FROM route ORDER BY airport_id;'],
-    ['Убираем повторы','UNION даёт по одной строке для каждого аэропорта.','SELECT departure_airport_id AS airport_id FROM route UNION SELECT arrival_airport_id FROM route ORDER BY airport_id;']
+    ['Убираем повторы','UNION даёт по одной строке для каждого аэропорта.','SELECT departure_airport_id AS airport_id FROM route UNION SELECT arrival_airport_id FROM route ORDER BY airport_id;'],
+    ['Даём запросу имя','В скобках WITH сначала считаем число продаж. Внешний SELECT читает готовый результат по имени sales и оставляет вылеты с двумя и более продажами.',`WITH sales AS (
+  SELECT flight_id, COUNT(*) AS sold
+  FROM ticket
+  GROUP BY flight_id
+)
+SELECT flight_id, sold FROM sales WHERE sold >= 2;`]
   ],
   'Оконные функции': [
     ['Сравните с группировкой','GROUP BY возвращает одну строку на вылет. Отдельных билетов уже не видно.','SELECT flight_id,AVG(price) AS mean_price FROM ticket GROUP BY flight_id ORDER BY flight_id;'],
-    ['Оставляем каждый билет','Оконная функция показывает те же средние рядом с каждым билетом.','SELECT flight_id,ticket_id,price,AVG(price) OVER(PARTITION BY flight_id) AS mean_price FROM ticket ORDER BY flight_id,ticket_id;']
+    ['Оставляем каждый билет','Оконная функция показывает те же средние рядом с каждым билетом.','SELECT flight_id,ticket_id,price,AVG(price) OVER(PARTITION BY flight_id) AS mean_price FROM ticket ORDER BY flight_id,ticket_id;'],
+    ['Делаем места в рейтинге','PARTITION BY даёт каждому вылету свой рейтинг. ORDER BY внутри OVER ставит дорогой билет первым. Найдите первую строку следующего вылета: её номер снова 1.',`SELECT flight_id, ticket_id, price,
+       ROW_NUMBER() OVER (
+         PARTITION BY flight_id ORDER BY price DESC, ticket_id
+       ) AS place
+FROM ticket
+ORDER BY flight_id, place;`]
   ],
   'Таблицы, ключи и представления': [
     ['Создаём и читаем','В одном запуске создаём учебную таблицу, добавляем строку и смотрим результат.','CREATE TABLE demo_airline (id integer PRIMARY KEY, title text NOT NULL); INSERT INTO demo_airline VALUES (1, \'Учебные авиалинии\'); SELECT * FROM demo_airline;'],
     ['Проверяем ограничение','Пробуем добавить два объекта с одним ключом. PostgreSQL покажет, почему это нельзя сделать.','CREATE TABLE demo_airline (id integer PRIMARY KEY, title text NOT NULL); INSERT INTO demo_airline VALUES (1, \'Первая\'), (1, \'Вторая\');']
   ],
   'PL/pgSQL: переменные и ветвления': [
-    ['Печатаем переменную','PostgreSQL подставляет n вместо знака % и отправляет текст в Messages.','DO $$ DECLARE n int := 6; BEGIN RAISE NOTICE \'Билетов: %\', n; END $$;'],
-    ['Получаем значение из базы','Вместо готовой цифры кладём в n результат SELECT. IF выбирает одно из двух сообщений.','DO $$ DECLARE n int; BEGIN SELECT COUNT(*) INTO n FROM ticket; IF n > 3 THEN RAISE NOTICE \'Больше трёх: %\', n; ELSE RAISE NOTICE \'Три или меньше: %\', n; END IF; END $$;']
+    ['Запоминаем и печатаем','В DECLARE создаём переменную n и кладём в неё 6. RAISE NOTICE подставляет 6 вместо % и пишет в Messages.',`DO $$
+DECLARE
+  n int := 6;
+BEGIN
+  RAISE NOTICE 'Билетов: %', n;
+END $$;`],
+    ['Читаем из таблицы','INTO n записывает результат SELECT в переменную. В примере n получает цену билета 1.',`DO $$
+DECLARE
+  n numeric;
+BEGIN
+  SELECT price INTO n FROM ticket WHERE ticket_id = 1;
+  RAISE NOTICE 'Цена: %', n;
+END $$;`],
+    ['Выбираем ветку','Цена первого билета равна 12000. Условие n > 15000 ложно, поэтому выполняется ELSE.',`DO $$
+DECLARE
+  n numeric;
+BEGIN
+  SELECT price INTO n FROM ticket WHERE ticket_id = 1;
+  IF n > 15000 THEN
+    RAISE NOTICE 'Выше лимита';
+  ELSE
+    RAISE NOTICE 'В пределах лимита';
+  END IF;
+END $$;`]
   ],
   'PL/pgSQL: циклы и массивы': [
-    ['Три прохода','Переменная начинается с 1. После каждого сообщения прибавляется 1. При 4 условие ложно.','DO $$ DECLARE i int := 1; BEGIN WHILE i <= 3 LOOP RAISE NOTICE \'Проход %\', i; i := i + 1; END LOOP; END $$;'],
-    ['Перебираем результат SELECT','Цикл получает очередную строку в переменную r и показывает её поля.','DO $$ DECLARE r record; BEGIN FOR r IN SELECT flight_id, status FROM flight ORDER BY flight_id LOOP RAISE NOTICE \'Вылет %: %\', r.flight_id, r.status; END LOOP; END $$;']
+    ['Повторяем пока условие верно','WHILE проверяет i перед каждым проходом. Печатаем 1, 2, 3. Когда i станет 4, условие ложно и сообщения больше нет.',`DO $$
+DECLARE
+  i int := 1;
+BEGIN
+  WHILE i <= 3 LOOP
+    RAISE NOTICE 'Проход %', i;
+    i := i + 1;
+  END LOOP;
+END $$;`],
+    ['Берём строки по одной','В FOR переменная r по очереди получает каждую строку SELECT. Цикл заканчивается, когда строки закончились.',`DO $$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN SELECT flight_id, status FROM flight ORDER BY flight_id LOOP
+    RAISE NOTICE 'Вылет %: %', r.flight_id, r.status;
+  END LOOP;
+END $$;`],
+    ['Суммируем элементы массива','FOREACH берёт по одному числу. После каждого шага сумма меняется: 10, 30, 60.',`DO $$
+DECLARE
+  amount int;
+  total int := 0;
+BEGIN
+  FOREACH amount IN ARRAY ARRAY[10,20,30] LOOP
+    total := total + amount;
+    RAISE NOTICE 'Сейчас сумма: %', total;
+  END LOOP;
+END $$;`]
   ],
   'Проект: нотариальная контора': [
     ['Список действий','Каждая строка — действие нотариуса. Пока видно только ссылку на нотариуса.','SELECT act_id,notary_id FROM notarial_act;'],
@@ -90,12 +149,86 @@ const steps = {
   'Ближе к лабораторным': [
     ['Отдельный результат','Считаем выручку по маршрутам. На каждый маршрут с билетами приходится одна строка.','SELECT f.route_id,SUM(t.price) AS revenue FROM ticket t JOIN flight f USING(flight_id) GROUP BY f.route_id ORDER BY f.route_id;'],
     ['Добавляем название','Делаем из предыдущей выборки CTE и подключаем route, чтобы получить route_no.','WITH sales AS (SELECT f.route_id,SUM(t.price) AS revenue FROM ticket t JOIN flight f USING(flight_id) GROUP BY f.route_id) SELECT r.route_no,s.revenue FROM route r JOIN sales s USING(route_id) ORDER BY r.route_no;']
-  ]
+  ],
+  'ЛР 2.7 — функции и процедуры': [
+    ['Функция возвращает число','Вызов без аргумента использует значение DEFAULT. Переданный аргумент заменяет его.',`CREATE FUNCTION demo_double(n integer DEFAULT 4)
+RETURNS integer LANGUAGE SQL AS $$
+  SELECT n * 2;
+$$;
+
+SELECT demo_double() AS with_default,
+       demo_double(n => 7) AS named_call;`],
+    ['Функция возвращает таблицу','В RETURNS TABLE перечислите колонки с типами. Для timestamp верхняя граница — начало следующего дня, исключая его.',`CREATE FUNCTION demo_flights(day date DEFAULT DATE '2026-11-30')
+RETURNS TABLE(flight_id integer, scheduled_departure timestamp)
+LANGUAGE SQL AS $$
+  SELECT f.flight_id, f.scheduled_departure
+  FROM flight f
+  WHERE f.scheduled_departure >= day
+    AND f.scheduled_departure < day + 1;
+$$;
+
+SELECT * FROM demo_flights();`],
+    ['Процедура возвращает через OUT','Вызывайте процедуру через CALL. NULL занимает место аргумента OUT, а результат появится как строка с колонкой receipt_total.',`CREATE PROCEDURE demo_receipt(IN p_booking_id integer, OUT receipt_total numeric)
+LANGUAGE plpgsql AS $$
+BEGIN
+  SELECT COALESCE(SUM(t.price), 0) INTO receipt_total
+  FROM ticket t WHERE t.booking_id = p_booking_id;
+END $$;
+
+CALL demo_receipt(1004, NULL);`],
+  ],
 };
 
 export function examples(chapter) {
   return steps[chapter.title] ?? [['Пример запроса',chapter.theory,chapter.example]];
 }
+
+const firstTaskStarters = {
+  'Первые запросы': 'SELECT *\nFROM city; -- Замените city на таблицу пассажиров.',
+  'Отбор и порядок': 'SELECT ticket_id\nFROM ticket\nWHERE price > 0; -- Поставьте порог из условия.',
+  'Агрегаты и группы': 'SELECT ticket_id\nFROM ticket; -- Вместо номеров посчитайте строки через COUNT(*).',
+  'JOIN: от двух таблиц к цепочке': `SELECT t.ticket_id
+FROM ticket AS t;
+-- Добавьте JOIN с passenger по passenger_id и выведите имя.`,
+  'LEFT, FULL и CROSS JOIN': `SELECT b.booking_id, t.ticket_id
+FROM booking AS b
+LEFT JOIN ticket AS t USING (booking_id);
+-- Оставьте только брони без номера билета и выведите booking_id.`,
+  'Множества и CTE': `SELECT departure_airport_id AS airport_id
+FROM route;
+-- Добавьте второй список через UNION до точки с запятой.`,
+  'Оконные функции': `SELECT ticket_id, price
+FROM ticket;
+-- Добавьте AVG(price) OVER () в список столбцов и назовите результат.`,
+  'PL/pgSQL: переменные и ветвления': `DO $$
+DECLARE
+  rate int := 0; -- Подставьте начальную цену из условия.
+BEGIN
+  RAISE NOTICE '%', rate; -- Добавьте к сообщению слово «Цена».
+END $$;`,
+  'PL/pgSQL: циклы и массивы': `DO $$
+DECLARE
+  rate int := 10000;
+BEGIN
+  WHILE rate < 15000 LOOP
+    -- Увеличьте rate на 2000 и напечатайте его через RAISE NOTICE.
+    EXIT; -- Уберите эту строку после добавления увеличения.
+  END LOOP;
+END $$;`,
+  'Экспресс РГЗ': `SELECT a.act_id, n.full_name
+FROM notarial_act AS a
+JOIN notary AS n USING (notary_id);
+-- Добавьте act_type, название типа действия и сортировку.`,
+  'ЛР 2.7 — функции и процедуры': `CREATE FUNCTION fn_calc_avg_speed(dist_km integer, dur_min integer)
+RETURNS integer LANGUAGE SQL AS $$
+  SELECT 0; -- Замените 0 расчётом среднего расстояния за час.
+$$;`,
+};
+
+export function starterCode(title, taskIndex) {
+  return taskIndex === 0 ? firstTaskStarters[title] : undefined;
+}
+
 export function quickVisual(title) {
   if (title === 'Первые запросы') return {
     caption:'SELECT city_name FROM city',
@@ -117,5 +250,19 @@ export function quickVisual(title) {
     rows:[[1,1,'Иванова Анна'],[2,2,'Петров Илья'],[3,3,'Сидорова Маша'],[4,1,'Иванова Анна']],
     selectedColumn:1,
     note:'Совпадающий номер связывает билет и пассажира. Иванова появляется дважды, потому что на неё оформлены два билета.'
+  };
+  if (title === 'Оконные функции') return {
+    caption:'ROW_NUMBER() OVER (PARTITION BY flight_id ORDER BY price DESC)',
+    columns:['Вылет', 'Билет', 'Цена', 'Место'],
+    rows:[[101,2,18000,1],[101,1,12000,2],[102,5,11000,1],[102,3,8000,2]],
+    selectedRows:[0,2],
+    note:'В примере две группы по номеру вылета. У самого дорогого билета каждого вылета место 1.'
+  };
+  if (title === 'PL/pgSQL: циклы и массивы') return {
+    caption:'WHILE i <= 3 LOOP',
+    columns:['i перед проверкой', 'Условие', 'Сообщение', 'i после шага'],
+    rows:[[1,'Да','Проход 1',2],[2,'Да','Проход 2',3],[3,'Да','Проход 3',4],[4,'Нет','—','—']],
+    selectedRows:[3],
+    note:'На четвёртой проверке цикл заканчивается. Внутри каждого прохода i увеличивается, иначе условие могло бы остаться верным навсегда.'
   };
 }

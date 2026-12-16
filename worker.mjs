@@ -6,6 +6,7 @@ const seedFiles = {
   notary: ['notary.sql'],
   defense: ['air.sql', 'defense.sql'],
   library: ['library.sql'],
+  lab27: ['air.sql', 'defense.sql', 'lab27.sql'],
 };
 
 function readSeed(schema) {
