@@ -3,21 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SQL-практика · Курс PostgreSQL</title>
-<link rel="stylesheet" href="style.css">
+<title>SQL-практика · PostgreSQL</title>
+<link rel="stylesheet" href="style.css?v=20261228">
 </head>
 <body>
-<aside>
-  <div class="brand"><span>▦</span> SQL / ПРАКТИКА</div>
-  <p class="sideintro">Маршрут к экзамену</p>
-  <button type="button" class="quiz-link" id="open-express" aria-pressed="false">Экспресс РГЗ</button>
-  <button type="button" class="quiz-link" id="open-quiz" aria-pressed="false">Тест по теории</button>
+<section id="gate" hidden>
+  <div class="welcome">
+    <div class="brand"><b>›_</b> SQL-практика</div>
+    <h1>Подготовка <br>к защите</h1>
+    <p>Собери запрос по шагам, проверь его в PostgreSQL и объясни своими словами.</p>
+    <div class="sample"><code><em>DO</em> $$<br><em>DECLARE</em> rate int := <i>12000</i>;<br><em>BEGIN</em><br> &nbsp; <em>RAISE NOTICE</em> 'Цена: %', rate;<br><em>END</em> $$;</code><div>→ &nbsp; Цена: 12000</div></div>
+  </div>
+  <form id="auth">
+    <h2>Личный кабинет</h2>
+    <div class="tabs"><button id="login" type="button">Вход</button><button type="button" id="register">Регистрация</button></div>
+    <label for="nickname">Имя или никнейм</label>
+    <input id="nickname" autocomplete="username" maxlength="32" placeholder="Например, Слава" required>
+    <label for="password">Пароль</label>
+    <input type="password" id="password" minlength="6" maxlength="128" placeholder="От 6 символов" required>
+    <p class="muted">Придумай отдельный пароль. Восстановления по почте нет.</p>
+    <label id="legacy" hidden><input type="checkbox" id="import" checked> Перенести из этого браузера черновики, тест и решённые задачи (<span id="legacy-count"></span>) в мой кабинет</label>
+    <p id="problem" role="alert"></p>
+    <button id="submit" class="action">Войти</button>
+  </form>
+</section>
+<div id="workspace" hidden>
+<header><button id="menu" aria-expanded="false" aria-controls="sidebar">☰ Темы</button><div class="brand"><b>›_</b> SQL-практика</div><span id="engine">Запуск PostgreSQL…</span><button id="sync"></button><button id="account"></button></header>
+<div id="layout">
+<aside id="sidebar">
+  <h2>К защите</h2>
+  <nav id="route" aria-label="Подготовка к защите"></nav>
+  <h2>Весь курс</h2>
+  <button class="quiz-link" id="open-quiz">Тест по теории</button>
   <nav id="nav" aria-label="Темы курса"></nav>
 </aside>
-<main>
-<header><span id="engine">Запуск PostgreSQL…</span><div id="progress"></div></header>
-<section id="content">Загружаем курс…</section>
-</main>
-<script type="module" src="app.mjs"></script>
-</body>
-</html>
+<main><section id="content"></section></main>
+</div>
+<dialog id="profile">
+  <form method="dialog"><button aria-label="Закрыть">×</button></form>
+  <h2 id="who"></h2><p id="progress"></p>
+  <div id="stats"></div><button class="action secondary" id="logout">Выйти из кабинета</button>
+</dialog>
+</div>
+<script type="module" src="app.mjs?v=20261228"></script>
+</body></html>

@@ -6,15 +6,12 @@ const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? 'NULL').replace(/[&<>"']/g, c => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 })[c]);
-const stateKey = 'sql-course-v2';
-function loadState() {
-  try { return JSON.parse(localStorage.getItem(stateKey)) ?? {}; }
-  catch { return {}; }
-}
-const saved = loadState();
+import {connect,persist} from './account.mjs';
+import {path,names,guide,pretty,calls,intro} from './coach.mjs';
+const saved=await connect();
 const progress = saved.progress ?? {};
 const drafts = saved.drafts ?? {};
-let chapterNo = saved.chapterNo ?? 0;
+let chapterNo = saved.chapterNo ?? 12;
 let taskNo = saved.taskNo ?? 0;
 let currentView = saved.currentView === 'quiz' ? 'quiz' : 'course';
 let quizAnswers = Array.isArray(saved.quizAnswers) ? saved.quizAnswers : [];
@@ -24,13 +21,8 @@ let worker;
 let requestId = 0;
 let busy = false;
 
-function save() {
-  try {
-    localStorage.setItem(stateKey, JSON.stringify({
-      chapterNo,taskNo,progress,drafts,currentView,quizAnswers,quizSubmitted,quizBest
-    }));
-  }
-  catch {}
+function save(now=false) {
+  persist({chapterNo,taskNo,progress,drafts,currentView,quizAnswers,quizSubmitted,quizBest},now);
 }
 
 function request(payload) {
@@ -80,11 +72,15 @@ function updateProgress(showingQuiz = false) {
   const completed = chapters.reduce((count, chapter, c) =>
     count + chapter.tasks.filter((_, t) => progress[key(c,t)]?.solved).length, 0);
   $('#progress').textContent = 'Решено ' + completed + ' из ' + total;
+  const done=path.reduce((n,c)=>n+chapters[c].tasks.filter((_,t)=>progress[key(c,t)]?.solved).length,0);
+  $('#sidebar h2').textContent='К защите · '+done+' из 22';
   $('#open-quiz').setAttribute('aria-pressed', String(showingQuiz));
-  $('#open-express').setAttribute('aria-pressed', String(!showingQuiz && chapterNo === expressChapter));
+  const count=c=>chapters[c].tasks.filter((_,t)=>progress[key(c,t)]?.solved).length;
+  $('#route').innerHTML=path.map((c,i)=>`<button data-chapter="${c}" class="${!showingQuiz&&c===chapterNo?'active':''}"><span>${names[i]}</span><small>${count(c)}/${chapters[c].tasks.length}</small></button>`).join('');
+  $('#stats').innerHTML=chapters.map((ch,c)=>`<button data-chapter="${c}">${escape(ch.title)} <small>${count(c)}/${ch.tasks.length}</small></button>`).join('');
   $('#nav').innerHTML = chapters.map((chapter,c) => {
     const count = chapter.tasks.filter((_,t) => progress[key(c,t)]?.solved).length;
-    return `<button data-chapter="${c}" ${c === chapterNo && !showingQuiz ? 'class="active" aria-current="true"' : ''}>
+    if(path.includes(c)) return ""; return `<button data-chapter="${c}" ${c === chapterNo && !showingQuiz ? 'class="active" aria-current="true"' : ''}>
       <span class="num">${String(c+1).padStart(2,'0')}</span>${escape(chapter.title)}
       <small>${count}/${chapter.tasks.length}</small></button>`;
   }).join('');
@@ -94,7 +90,7 @@ function render() {
   save();
   updateProgress();
   const chapter = chapters[chapterNo];
-  const express = chapterNo === expressChapter;
+
   const mock = chapter.lab === 'Пробник';
   const lesson = theory.get(chapter.title);
   const walkthrough = examples(chapter);
@@ -103,16 +99,32 @@ function render() {
   const id = activeKey();
   const item = progress[id] ?? {};
   const starter = starterCode(chapter.title, taskNo);
-  const level = mock ? 'Задание билета' : express ? 'Шаг ' + (taskNo + 1) + ' из ' + chapter.tasks.length
-    : ['Разминка','Тренировка','Самостоятельная практика'][Math.min(taskNo,2)];
+  const routeIndex=path.indexOf(chapterNo);
+  const nextChapter=routeIndex<0 ? chapters.findIndex((_,i)=>i>chapterNo&&!path.includes(i)) : path[routeIndex+1];
   const next = taskNo + 1 < chapter.tasks.length ? 'Следующая задача →' : 'Следующая тема →';
   $('#content').innerHTML = `
-    <div class="hero"><div><div class="eyebrow">${escape(chapter.lab)}</div>
-    <h1>${escape(chapter.title)}<span>.</span></h1></div>
-    <button type="button" class="action" id="jump-practice">К задачам ↓</button></div>
-    ${express ? `<p class="note">Если до защиты 5 минут, откройте <a href="#practice" data-task="1">задачу 2</a> и объясните вслух, почему неоплаченные действия остаются в результате.</p>` : ''}
-    ${chapterNo === 0 ? `<p class="note">Начните с чтения таблиц и двигайтесь по темам. После базового SQL решите задачи по каталогу, повторите защиту, пройдите тест по теории и решите контрольный билет с пустого редактора.</p>` : ''}
-    ${mock ? `<p class="note">${escape(chapter.theory)}</p>` : `<article class="card lesson" aria-labelledby="theory-title">
+    <div class="hero"><div class="eyebrow">${routeIndex<0?escape(chapter.lab):'К защите &nbsp; / &nbsp; '+names[routeIndex]}</div>
+    <h1>${escape(chapter.title.replace('PL/pgSQL: ','').replace('ЛР 2.7 — ','').replace(/^./,x=>x.toUpperCase()))}</h1></div>
+    <div class="actions numbers" aria-label="Задачи темы">${chapter.tasks.map((_,t)=>`<button class="action ${t===taskNo?'':'secondary'}" data-task="${t}" aria-pressed="${t===taskNo}">${t+1}${progress[key(chapterNo,t)]?.solved?' ✓':''}</button>`).join('')}</div>
+    <div class="grid">
+      <article class="card practice" id="practice">
+        <h2 tabindex="-1">Задача ${taskNo+1} из ${chapter.tasks.length}</h2>
+        <p class="prompt">${escape(task.prompt)}</p>
+        ${mock?'':`<div class="tabs"><button id="guided">По шагам</button><button id="alone">Самостоятельно</button></div><div id="coach"></div>`}
+        <div id="desk">
+        <label for="sql">Твой SQL</label>
+        <textarea id="sql" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Напиши запрос или выбери «По шагам»">${escape(drafts[id]??'')}</textarea>
+        <div class="actions"><button class="action" id="check">Проверить</button><button class="action secondary" id="run">Выполнить</button></div>
+        ${starter?`<button class="action secondary" id="use-starter" ${drafts[id]?.trim()?'hidden':''}>Начать с заготовки</button>`:''}
+        </div>
+        <div id="feedback" aria-live="polite"></div><div id="result" class="result"></div>
+        <div class="actions advance"><button class="action secondary" id="next">${!(nextChapter>=0)&&taskNo===chapter.tasks.length-1?'Итоги подготовки':next}</button></div>
+      </article>
+      <div class="tools">
+      ${mock?'':`<details class="tool"><summary>Подсказка к задаче</summary><p>${escape(task.hint)}</p></details>
+        ${routeIndex>=0?`<details class="tool"><summary>Что сказать на защите</summary><p>Объясни, какие данные нужны на входе и что получится на выходе. Затем ответь вслух.</p>${guide(id,task).map(x=>`<details><summary>${escape(x.question)}</summary><p>${escape(x.why)}</p></details>`).join('')}
+        ${chapterNo===24?`<p>Вставь вызов после определения в том же редакторе и нажми «Выполнить».</p><pre>${escape(calls[taskNo])}</pre><button class="action secondary" id="append">Добавить вызов в редактор</button>`:''}</details>`:''}`}
+    ${mock ? `<p class="note">${escape(chapter.theory)}</p>` : `<details class="tool lesson"><summary>Примеры и теория</summary>
       <h2 id="theory-title">Сначала пример</h2>
       <p class="lesson-intro">${escape(lesson.intro)}</p>
       ${visual ? visualMarkup(visual) : ''}
@@ -132,32 +144,66 @@ function render() {
           </section>`).join('')}</div>
         <p class="note recipe">${escape(lesson.recipe)}</p>
       </details>
-    </article>`}
-    <div class="grid">
-      <article class="card practice" id="practice">
-        <h2 tabindex="-1">Задачи</h2>
-        <div class="actions" aria-label="Задачи темы">${chapter.tasks.map((_,t) => `<button class="action ${t === taskNo ? '' : 'secondary'}" data-task="${t}" aria-pressed="${t === taskNo}">${t+1}${progress[key(chapterNo,t)]?.solved ? ' ✓' : ''}</button>`).join('')}</div>
-        <p class="label">${level}</p><p class="prompt">${escape(task.prompt)}</p>
-        <label for="sql">Ваш SQL</label>
-        <textarea id="sql" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Напишите запрос…">${escape(drafts[id] ?? '')}</textarea>
-        <div class="actions"><button class="action" id="check">Проверить ответ</button><button class="action secondary" id="run">Выполнить</button></div>
-        ${starter ? `<button type="button" class="action secondary" id="use-starter" ${drafts[id]?.trim() ? 'hidden' : ''}>Начать с заготовки</button>` : ''}
-        <p class="muted">Ctrl + Enter · выполнить запрос</p>
-        ${mock ? '' : `<details><summary>Подсказка</summary><p>${escape(task.hint)}</p></details>`}
-        <div id="solution">${solutionMarkup(task,item)}</div>
-        <div id="feedback" aria-live="polite"></div><div id="result" class="result"></div>
-        ${chapterNo === chapters.length-1 && taskNo === chapter.tasks.length-1 ? '' : `<div class="actions advance"><button class="action secondary" id="next">${next}</button></div>`}
-      </article>
-      <details class="card data-panel"><summary>Таблицы и данные</summary>
+    </details>`}
+      <div id="solution">${solutionMarkup(task,item)}</div>
+      <details class="tool data-panel"><summary>Таблицы и данные</summary>
         <p>Перед запуском PostgreSQL возвращает учебные таблицы в исходное состояние. Несколько команд можно выполнить одним скриптом.</p>
         <label for="tables">Таблица</label>
         <select id="tables">${tableNames().map(t => `<option>${t}</option>`).join('')}</select>
         <button class="action secondary" id="data">Показать</button><div class="result" id="dataout"></div>
       </details>
-    </div>`;
+    </div></div>`;
   const editor = $('#sql');
   const starterButton = $('#use-starter');
-  $('#jump-practice').onclick = showPractice;
+  let assisted=false;
+  if(!mock){
+    const steps=guide(id,task), answer=pretty(task.answer);
+    let step=0;
+    function switchMode(on){
+      assisted=on;
+      $('#guided').setAttribute('aria-pressed',on);
+      $('#alone').setAttribute('aria-pressed',!on);
+      $('#coach').hidden=!on;
+      $('#desk').hidden=on;
+      $('#feedback').innerHTML=$('#result').innerHTML='';
+      if(on) draw();
+    }
+    function draw(){
+      const x=steps[step];
+      const choices=x&&[x.right,x.wrong];
+      if(x&&Math.random()<0.5)choices.reverse();
+      let code=escape(answer);
+      for(let i=step;i<steps.length;i++){
+        const token=escape(steps[i].right);
+        code=code.replace(token,i===step?'<mark> ___ </mark>':'···');
+      }
+      $('#coach').innerHTML=(step?`<p class="explain"><b>✓ ${escape(steps[step-1].right)}</b> · ${escape(steps[step-1].why)}</p>`:'')+
+        (x?`${step===0&&intro[id]?`<p class="note">${escape(intro[id])}</p>`:""}<div class="label">Шаг ${step+1} из ${steps.length}</div><h3>${escape(x.question)}</h3>
+        <div class="actions">${choices.map(word=>`<button class="action secondary" data-pick>${escape(word)}</button>`).join('')}</div><div id="reason" role="status"></div>`:
+        '<h3>Запрос собран. Проверь результат.</h3><button class="action" id="test-guide">Проверить в PostgreSQL</button>')+
+        `<pre id="preview">${code}</pre>`;
+      const mark=$('#preview mark');
+      if(mark) $('#preview').scrollTop=Math.max(0,mark.getBoundingClientRect().top-$('#preview').getBoundingClientRect().top-90);
+      $('#coach').querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
+        if(b.textContent!==x.right){
+          b.disabled=true;
+          $('#reason').textContent='Попробуй ещё раз. '+x.why;
+        }else{step++;draw()}
+      });
+      if(!x) $('#test-guide').onclick=()=>execute(true,answer);
+    }
+    $('#guided').onclick=()=>{if(!busy){step=0;switchMode(true)}};
+    $('#alone').onclick=()=>{if(!busy){switchMode(false);editor.focus()}};
+    $('#append')?.addEventListener('click',()=>{
+      if(busy)return;
+      if(assisted&&step===steps.length&&!editor.value.trim())editor.value=answer;
+      switchMode(false);
+      if(!editor.value.trim())feedback('#feedback','Сначала напиши определение или собери его по шагам.','error');
+      else if(!editor.value.includes(calls[taskNo])){editor.value+='\n'+calls[taskNo];editor.oninput()}
+      editor.focus();
+    });
+    switchMode(!drafts[id]?.trim()&&!item.solved);
+  }
   editor.oninput = () => {
     drafts[id] = editor.value;
     save();
@@ -196,16 +242,11 @@ function render() {
     if (busy) return;
     const sameChapter = taskNo + 1 < chapter.tasks.length;
     if (sameChapter) taskNo++;
-    else { chapterNo++; taskNo = 0; }
+    else if(nextChapter>=0) { chapterNo=nextChapter;taskNo=0; } else {$('#account').click();return}
     render();
-    if (sameChapter) showPractice();
+    if (sameChapter) window.scrollTo(0,0);
     else window.scrollTo(0,0);
   });
-}
-
-function showPractice() {
-  $('#practice').scrollIntoView({block:'start'});
-  $('#practice h2').focus({preventScroll:true});
 }
 
 function renderQuiz() {
@@ -214,7 +255,7 @@ function renderQuiz() {
   updateProgress(true);
   $('#content').innerHTML = `
     <div class="hero"><h1>Тест по теории<span>.</span></h1></div>
-    <p>Ответьте на все вопросы. Черновик и результат сохраняются в этом браузере.</p>
+    <p>Ответьте на все вопросы. Черновик и результат сохраняются в кабинете.</p>
     <p id="quiz-best" class="muted">${quizBest === null ? '' : 'Лучший результат — ' + quizBest + ' из ' + questions.length + '.'}</p>
     <form id="quiz">
       ${questions.map(([prompt, options, correct], index) => `
@@ -298,7 +339,7 @@ function visualMarkup({caption,columns,rows,selectedColumn,selectedRows,note}) {
 }
 function solutionMarkup(task,item) {
   return item.attempted
-    ? `<details><summary>Разбор решения</summary><pre>${escape(task.answer)}</pre><p>${escape(task.hint)}</p></details>`
+    ? `<details><summary>Разбор решения</summary><pre>${escape(pretty(task.answer))}</pre><p>${escape(task.hint)}</p></details>`
     : '<p class="muted">Решение откроется после первой проверки вашего запроса.</p>';
 }
 function tableNames() {
@@ -316,7 +357,7 @@ function feedback(target,message,type='') {
 }
 function output(result) {
   const messages = result.messages.length
-    ? '<h3>Messages</h3><pre>' + escape(result.messages.join('\n')) + '</pre>'
+    ? '<h3>Сообщения</h3><pre>' + escape(result.messages.join('\n')) + '</pre>'
     : '';
   const tables = result.tables.map(table => {
     const columns = table.fields.map(field => field.name);
@@ -340,7 +381,11 @@ async function run(payload,target,display) {
     const schema = chapters[chapterNo].schema;
     const result = await request({...payload,schema});
     if (result.error) {
-      feedback(target,[result.error,result.detail,result.hint].filter(Boolean).join(' · '),'error');
+      const tip = /syntax error/i.test(result.error)?'Проверь скобки, запятые и точки с запятой перед указанным местом.':
+        /column .*does not exist/i.test(result.error)?'Сверь название столбца в разделе «Таблицы и данные».':
+        /relation .*does not exist/i.test(result.error)?'Проверь название таблицы. Временные объекты нужно создать в этом же запуске.':
+        /function .*does not exist/i.test(result.error)?'Проверь имя и типы аргументов. Добавь определение функции перед вызовом.':'';
+      feedback(target,[tip,result.error,result.detail,result.hint].filter(Boolean).join(' · '),'error');
       return;
     }
     display(result);
@@ -350,10 +395,10 @@ async function run(payload,target,display) {
 async function inspect(sql,target) {
   await run({sql},target,({actual}) => { $(target).innerHTML = output(actual); });
 }
-async function execute(checkAnswer) {
+async function execute(checkAnswer,assembled) {
   if (busy) return;
-  const sql = $('#sql').value.trim();
-  if (!sql) { feedback('#feedback','Сначала напишите запрос.','error'); return; }
+  const sql = assembled ?? $('#sql').value.trim();
+  if (!sql) { feedback('#feedback','Сначала напиши запрос или открой режим «По шагам».','error'); return; }
   const task = chapters[chapterNo].tasks[taskNo];
   const id = activeKey();
   $('#result').innerHTML = '';
@@ -368,9 +413,16 @@ async function execute(checkAnswer) {
       $('#result').innerHTML = output(actual);
       if (!checkAnswer) { $('#feedback').innerHTML=''; return; }
       if (matches) {
-        progress[id].solved = true; save();updateProgress();
+        progress[id].solved = true; save(true);updateProgress();
         document.querySelector(`button[data-task="${taskNo}"]`).textContent = (taskNo+1)+' ✓';
-        feedback('#feedback','Верно. Результат совпал с эталоном на учебной базе.','success');
+        feedback('#feedback',assembled?'Верно! Теперь попробуй написать запрос самостоятельно.':'Верно! Результат совпал с эталоном.','success');
+        if(assembled){
+          const retry=document.createElement('button');
+          retry.className='action secondary';retry.textContent='Повторить без подсказок';
+          retry.onclick=()=>$('#alone').click();
+          $('#feedback').append(retry);
+        }
+        $('#feedback').scrollIntoView({block:'nearest'});
       } else {
         const shape = task.check !== 'notice' && expectedTables?.[0]
           ? ' Ожидалось строк: '+expectedTables[0][1]+'. Поля: '+expectedTables[0][0].join(', ')+'.' : '';
@@ -382,18 +434,21 @@ document.addEventListener('click', event => {
   if (busy) return;
   const chapter = event.target.closest('[data-chapter]');
   const task = event.target.closest('[data-task]');
-  if (chapter) { chapterNo = Number(chapter.dataset.chapter); taskNo=0; }
+  if (chapter) {
+    chapterNo=Number(chapter.dataset.chapter);
+    taskNo=Math.max(0,chapters[chapterNo].tasks.findIndex((_,t)=>!progress[key(chapterNo,t)]?.solved));
+    $('#profile').close(); closeMenu();
+  }
   else if (task) {
     event.preventDefault();
     taskNo = Number(task.dataset.task);
   }
   else return;
   render();
-  if (chapter) window.scrollTo(0,0);
-  else showPractice();
+  window.scrollTo(0,0);
 });
 $('#open-quiz').onclick = () => {
-  if (!busy) { renderQuiz(); window.scrollTo(0,0); }
+  if (!busy) { closeMenu(); renderQuiz(); window.scrollTo(0,0); }
 };
 function selectChapter(index) {
   if (chapterNo !== index) {
@@ -401,13 +456,16 @@ function selectChapter(index) {
     taskNo = 0;
   }
 }
-$('#open-express').onclick = () => {
-  if (busy || expressChapter === -1) return;
-  selectChapter(expressChapter);
-  render();
-  window.scrollTo(0,0);
+function closeMenu(){
+  $('#sidebar').classList.remove('open');$('#menu').setAttribute('aria-expanded','false');
+}
+$('#menu').onclick=()=>$('#menu').setAttribute('aria-expanded',$('#sidebar').classList.toggle('open'));
+$('#account').onclick=()=>{
+  $('#who').textContent=$('#account').textContent;
+  $('#profile').showModal();
 };
-const linkedChapter = {'#express-rgz': expressChapter, '#lab-27': lab27Chapter}[location.hash];
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});
+const linkedChapter = {'#lab-26':12,'#express-rgz': expressChapter, '#lab-27': lab27Chapter}[location.hash];
 if (Number.isInteger(linkedChapter) && linkedChapter !== -1) {
   selectChapter(linkedChapter);
   currentView = 'course';
@@ -418,4 +476,3 @@ else render();
 request({action:'version'}).then(({version,error}) => {
   $('#engine').textContent = version ? 'PostgreSQL ' + version + ' · PGlite' : error;
 }).catch(e => { $('#engine').textContent=e.message; });
-
