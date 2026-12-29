@@ -8,7 +8,7 @@ const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? 'NULL').replace(/[&<>"']/g, c => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 })[c]);
-import {connect,persist} from './account.mjs?v=20261229c';
+import {connect,persist,guided} from './account.mjs?v=20261229f';
 import {path,names,guide,pretty,calls,intro} from './coach.mjs';
 const saved=await connect();
 $('#launch')?.remove();
@@ -17,7 +17,12 @@ const drafts = saved.drafts ?? {};
 let chapterNo = saved.chapterNo ?? 12;
 let taskNo = saved.taskNo ?? 0;
 const study=saved.study??{};
-let currentView=saved.study&&['quiz','course'].includes(saved.currentView)?saved.currentView:'study';
+let currentView=saved.currentView==='quiz' ? 'quiz' :
+  guided && !(saved.study && saved.currentView==='course') ? 'study' : 'course';
+if(!guided){
+  $('#archive').hidden=true;
+  $('.side-note').hidden=true;
+}
 let quizAnswers = Array.isArray(saved.quizAnswers) ? saved.quizAnswers : [];
 let quizSubmitted = saved.quizSubmitted === true && questions.every((_,index) => quizAnswers[index]?.length);
 let quizBest = saved.quizBest ?? null;
@@ -70,7 +75,38 @@ chapterNo = chapters[chapterNo] ? chapterNo : 0;
 taskNo = chapters[chapterNo].tasks[taskNo] ? taskNo : 0;
 const key = (c,t) => c + ':' + t;
 const activeKey = () => key(chapterNo,taskNo);
+const classicChapters=new Map([
+  ['lab-26',path[0]],['lab-27',path[2]],['express-rgz',path[3]],
+  ['start',0],['totals',4],['joins',5],['sets',9],['changes',8],['windows',10],['cinema',17]
+]);
+function selectClassic(id){
+  const index=classicChapters.get(id);
+  if(index!==undefined && index!==chapterNo && !(id==='lab-26' && chapterNo===path[1])){
+    chapterNo=index;
+    taskNo=Math.max(0,chapters[index].tasks.findIndex((_,t)=>!progress[key(index,t)]?.solved));
+  }
+}
+if(!guided && saved.currentView==='study')selectClassic(study.id);
+
+function classicNavigation(showingQuiz) {
+  const completed = chapters.reduce((count, chapter, c) =>
+    count + chapter.tasks.filter((_, t) => progress[key(c,t)]?.solved).length, 0);
+  $('#progress').textContent = 'Решено ' + completed + ' из ' + total;
+  const done=path.reduce((n,c)=>n+chapters[c].tasks.filter((_,t)=>progress[key(c,t)]?.solved).length,0);
+  $('#sidebar h2').textContent='К защите · '+done+' из '+path.reduce((n,c)=>n+chapters[c].tasks.length,0);
+  $('#open-quiz').setAttribute('aria-pressed', String(showingQuiz));
+  const count=c=>chapters[c].tasks.filter((_,t)=>progress[key(c,t)]?.solved).length;
+  $('#route').innerHTML=path.map((c,i)=>`<button data-chapter="${c}" class="${!showingQuiz&&c===chapterNo?'active':''}"><span>${names[i]}</span><small>${count(c)}/${chapters[c].tasks.length}</small></button>`).join('');
+  $('#stats').innerHTML=chapters.map((ch,c)=>`<button data-chapter="${c}">${escape(ch.title)} <small>${count(c)}/${ch.tasks.length}</small></button>`).join('');
+  $('#nav').innerHTML = chapters.map((chapter,c) => {
+    const count = chapter.tasks.filter((_,t) => progress[key(c,t)]?.solved).length;
+    if(path.includes(c)) return ""; return `<button data-chapter="${c}" ${c === chapterNo && !showingQuiz ? 'class="active" aria-current="true"' : ''}>
+      <span class="num">${String(c+1).padStart(2,'0')}</span>${escape(chapter.title)}
+      <small>${count}/${chapter.tasks.length}</small></button>`;
+  }).join('');
+}
 function updateProgress() {
+  if(!guided)return classicNavigation(currentView==='quiz');
   const count=chapters.reduce((n,ch,c)=>n+ch.tasks.filter((_,t)=>progress[key(c,t)]?.solved).length,0);
   navigation(progress,study,currentView,count,total);
 }
@@ -88,7 +124,7 @@ function runLesson(payload,stillHere){
   queue=operation.catch(()=>{});
   return operation;
 }
-const showStudy=createClassroom({
+const showStudy=guided && createClassroom({
   state:study,progress,drafts,save,run:runLesson,output,update:updateProgress,
   activate(){
     currentView='study';save();updateProgress();
@@ -113,8 +149,8 @@ function render() {
   const nextChapter=routeIndex<0 ? chapters.findIndex((_,i)=>i>chapterNo&&!path.includes(i)) : path[routeIndex+1];
   const next = taskNo + 1 < chapter.tasks.length ? 'Следующая задача →' : 'Следующая тема →';
   $('#content').innerHTML = `
-    <div class="archive-tools"><button class="action secondary" id="to-lessons">К обучению</button>
-    <select aria-label="Дополнительные задачи" id="archive-select">${chapters.map((ch,c)=>`<option value="${c}" ${c===chapterNo?'selected':''}>${escape(ch.title)} · ${ch.tasks.filter((_,t)=>progress[key(c,t)]?.solved).length}/${ch.tasks.length}</option>`).join('')}</select></div>
+    ${guided ? `<div class="archive-tools"><button class="action secondary" id="to-lessons">К обучению</button>
+    <select aria-label="Дополнительные задачи" id="archive-select">${chapters.map((ch,c)=>`<option value="${c}" ${c===chapterNo?'selected':''}>${escape(ch.title)} · ${ch.tasks.filter((_,t)=>progress[key(c,t)]?.solved).length}/${ch.tasks.length}</option>`).join('')}</select></div>` : ''}
     <div class="hero"><div class="eyebrow">${routeIndex<0?escape(chapter.lab):'К защите &nbsp; / &nbsp; '+names[routeIndex]}</div>
     <h1>${escape(chapter.title.replace('PL/pgSQL: ','').replace('ЛР 2.7 — ','').replace(/^./,x=>x.toUpperCase()))}</h1></div>
     <div class="actions numbers" aria-label="Задачи темы">${chapter.tasks.map((_,t)=>`<button class="action ${t===taskNo?'':'secondary'}" data-task="${t}" aria-pressed="${t===taskNo}">${t+1}${progress[key(chapterNo,t)]?.solved?' ✓':''}</button>`).join('')}</div>
@@ -165,8 +201,10 @@ function render() {
         <button class="action secondary" id="data">Показать</button><div class="result" id="dataout"></div>
       </details>
     </div></div>`;
-  $('#to-lessons').onclick=()=>showStudy();
-  $('#archive-select').onchange=e=>openArchive(Number(e.target.value));
+  if(guided){
+    $('#to-lessons').onclick=()=>showStudy();
+    $('#archive-select').onchange=e=>openArchive(Number(e.target.value));
+  }
   const editor = $('#sql');
   const starterButton = $('#use-starter');
   let assisted=false;
@@ -338,7 +376,7 @@ function renderQuiz() {
     renderQuiz();
     window.scrollTo(0,0);
   };
-  $('#back-to-course').onclick = () => showStudy();
+  $('#back-to-course').onclick = () => guided ? showStudy() : openArchive();
 }
 function visualMarkup({caption,columns,rows,selectedColumn,selectedRows,note}) {
   const head = columns.map((col,i) => `<th scope="col" ${i === selectedColumn ? 'class="marked"' : ''}>${escape(col)}</th>`).join('');
@@ -454,7 +492,9 @@ function openArchive(index=chapterNo) {
 }
 document.addEventListener('click', event => {
   const unit=event.target.closest('[data-unit]');
-  if(unit&&(!busy||currentView==='study'))return showStudy(unit.dataset.unit);
+  const chapter=event.target.closest('[data-chapter]');
+  if(chapter)return openArchive(Number(chapter.dataset.chapter));
+  if(guided&&unit&&(!busy||currentView==='study'))return showStudy(unit.dataset.unit);
   if(busy)return;
   if(event.target.closest('[data-archive]'))return openArchive();
   const task=event.target.closest('[data-task]');
@@ -480,7 +520,11 @@ function openLink(){
   const target=sectionById(location.hash.slice(1));
   if(!target)return false;
   history.replaceState(null,'',location.pathname+location.search);
-  showStudy(target.id);
+  if(guided)showStudy(target.id);
+  else {
+    selectClassic(target.id);
+    openArchive();
+  }
   return true;
 }
 window.addEventListener('hashchange',openLink);

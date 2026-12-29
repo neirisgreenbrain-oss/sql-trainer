@@ -4,6 +4,7 @@ const apiBase = location.hostname==='neirisgreenbrain-oss.github.io'
 const sessionKey='sql.session.v3', migrated='sql.imported.v3';
 const guestKey='sql.guest.v1';
 let guest=false;
+export let guided=false;
 let token=sessionStorage.getItem(sessionKey), revision, uid, pending, writing, timer, baseline;
 async function api(action,body={}) {
   let response;
@@ -95,7 +96,7 @@ export async function connect(){
     $('#stats').before($('#logout'));
     $('#logout').onclick=()=>{
       sessionStorage.removeItem(sessionKey);
-      location.assign(location.pathname+'?v=20261229c');
+      location.assign(location.pathname+'?v=20261229f');
     };
     $('#sync').onclick=()=>$('#account').click();
     if(!Object.keys(local).length) return {...old,chapterNo:12,taskNo:0,currentView:'course'};
@@ -149,6 +150,7 @@ export async function connect(){
     });
   }
   if(!user)return trainHere();
+  guided=user.name.normalize('NFKC').trim().toLowerCase()==='слава';
   ({token,revision,uid}=user);
   sessionStorage.setItem(sessionKey,token);
   baseline=user.state;
