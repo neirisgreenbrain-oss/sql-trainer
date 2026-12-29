@@ -2,10 +2,16 @@ const $ = s=>document.querySelector(s);
 const apiBase = location.hostname==='neirisgreenbrain-oss.github.io'
   ? 'https://cm.153-80-40-82.sslip.io:2083/sql-trainer/api/' : '/api/';
 const sessionKey='sql.session.v3', migrated='sql.imported.v3';
+const guestKey='sql.guest.v1';
+let guest=false;
 let token=sessionStorage.getItem(sessionKey), revision, uid, pending, writing, timer, baseline;
 async function api(action,body={}) {
-  const response=await fetch(apiBase+action,{method:'POST',headers:{'Content-Type':'application/json',
-    ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+  let response;
+  try {response=await fetch(apiBase+action,{method:'POST',headers:{'Content-Type':'application/json',
+    ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}
+  catch {
+    throw Error('Нет связи с кабинетом. Можно тренироваться без входа. Если регистрация прервалась, позже попробуй войти с тем же именем и паролем.');
+  }
   if(response.status===413) throw Error('Черновики слишком большие. Сократи SQL.');
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw Error(data.error||'Сервер недоступен. Повтори попытку.');
@@ -58,6 +64,13 @@ function flush(){
   return writing;
 }
 export function persist(state,immediate=false) {
+  if(guest){
+    try{
+      localStorage.setItem(guestKey,JSON.stringify(state));
+      $('#sync').textContent='В браузере';
+    }catch{$('#sync').textContent='Без сохранения'}
+    return;
+  }
   const next=merge(baseline,structuredClone(state),baseline);
   pending=next;
   try {localStorage.setItem(localKey(),JSON.stringify(next))} catch {}
@@ -66,8 +79,28 @@ export function persist(state,immediate=false) {
   if(immediate) flush(); else timer=setTimeout(flush,450);
 }
 export async function connect(){
-  const old=read('sql-course-v2');
-  const legacy=!localStorage.getItem(migrated)&&Object.keys(old).length>0;
+  const previous=localStorage.getItem(migrated)?{}:read('sql-course-v2');
+  const local=read(guestKey);
+  const legacy=Object.keys(previous).length>0 || Object.keys(local).length>0;
+  const old=merge(previous,local);
+  function trainHere(){
+    guest=true;
+    const url=new URL(location.href);
+    url.searchParams.set('local','1');
+    history.replaceState(null,'',url);
+    $('#gate').remove();
+    $('#workspace').hidden=false;
+    $('#account').textContent='Гость';
+    $('#logout').textContent='Войти или зарегистрироваться';
+    $('#logout').onclick=()=>{
+      sessionStorage.removeItem(sessionKey);
+      location.assign(location.pathname+'?v=20261229b');
+    };
+    $('#sync').onclick=()=>$('#account').click();
+    if(!Object.keys(local).length) return {...old,chapterNo:12,taskNo:0,currentView:'course'};
+    return old;
+  }
+  if(new URLSearchParams(location.search).get('local')==='1') return trainHere();
   $('#legacy').hidden=!legacy;
   $('#legacy-count').textContent=Object.values(old.progress||{}).filter(x=>x.solved).length;
   let user;
@@ -87,6 +120,7 @@ export async function connect(){
     $('#register').onclick=()=>{register=true;mode()};
     mode();
     user=await new Promise(resolve=>{
+      $('#guest').onclick=()=>resolve(null);
       form.onsubmit=async e=>{
         e.preventDefault();
         $('#submit').disabled=true;
@@ -100,6 +134,7 @@ export async function connect(){
       };
     });
   }
+  if(!user)return trainHere();
   ({token,revision,uid}=user);
   sessionStorage.setItem(sessionKey,token);
   baseline=user.state;
@@ -107,12 +142,15 @@ export async function connect(){
   let state=merge(baseline,cached);
   if(legacy && $('#import').checked && !$('#gate').hidden){
     state=merge(old,state);
-    if (!Object.keys(user.state).length) {
+    if (!Object.keys(user.state).length && !Object.keys(local).length) {
       state.chapterNo=12; state.taskNo=0; state.currentView='course';
     }
     persist(state,true);
     await flush();
-    if(!pending) localStorage.setItem(migrated,String(uid));
+    if(!pending){
+      localStorage.setItem(migrated,String(uid));
+      if(JSON.stringify(local)===localStorage.getItem(guestKey))localStorage.removeItem(guestKey);
+    }
   }
   $('#gate').remove();
   $('#workspace').hidden=false;

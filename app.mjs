@@ -6,7 +6,7 @@ const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? 'NULL').replace(/[&<>"']/g, c => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 })[c]);
-import {connect,persist} from './account.mjs';
+import {connect,persist} from './account.mjs?v=20261229b';
 import {path,names,guide,pretty,calls,intro} from './coach.mjs';
 const saved=await connect();
 const progress = saved.progress ?? {};
