@@ -1,3 +1,5 @@
+import { createClassroom, navigation } from './classroom.mjs';
+import { sectionById } from './syllabus.mjs';
 import { parseCourse } from './course.mjs';
 import { examples, parseTheory, quickVisual, starterCode } from './theory.mjs';
 import { questions, scoreQuiz } from './quiz.mjs';
@@ -6,14 +8,16 @@ const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? 'NULL').replace(/[&<>"']/g, c => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 })[c]);
-import {connect,persist} from './account.mjs?v=20261229b';
+import {connect,persist} from './account.mjs?v=20261229c';
 import {path,names,guide,pretty,calls,intro} from './coach.mjs';
 const saved=await connect();
+$('#launch')?.remove();
 const progress = saved.progress ?? {};
 const drafts = saved.drafts ?? {};
 let chapterNo = saved.chapterNo ?? 12;
 let taskNo = saved.taskNo ?? 0;
-let currentView = saved.currentView === 'quiz' ? 'quiz' : 'course';
+const study=saved.study??{};
+let currentView=saved.study&&['quiz','course'].includes(saved.currentView)?saved.currentView:'study';
 let quizAnswers = Array.isArray(saved.quizAnswers) ? saved.quizAnswers : [];
 let quizSubmitted = saved.quizSubmitted === true && questions.every((_,index) => quizAnswers[index]?.length);
 let quizBest = saved.quizBest ?? null;
@@ -22,11 +26,11 @@ let requestId = 0;
 let busy = false;
 
 function save(now=false) {
-  persist({chapterNo,taskNo,progress,drafts,currentView,quizAnswers,quizSubmitted,quizBest},now);
+  persist({chapterNo,taskNo,progress,drafts,currentView,study,quizAnswers,quizSubmitted,quizBest},now);
 }
 
 function request(payload) {
-  worker ??= new Worker('./worker.mjs', {type:'module'});
+  worker ??= new Worker('./worker.mjs?v=20261229c', {type:'module'});
   const target = worker;
   const id = ++requestId;
   return new Promise((resolve,reject) => {
@@ -61,30 +65,36 @@ function request(payload) {
 const [courseResponse, theoryResponse] = await Promise.all([fetch('course.txt'), fetch('theory.txt')]);
 const chapters = parseCourse(await courseResponse.text());
 const theory = parseTheory(await theoryResponse.text());
-const expressChapter = chapters.findIndex(chapter => chapter.title === 'Экспресс РГЗ');
-const lab27Chapter = chapters.findIndex(chapter => chapter.schema === 'lab27');
 const total = chapters.reduce((n,chapter) => n + chapter.tasks.length,0);
 chapterNo = chapters[chapterNo] ? chapterNo : 0;
 taskNo = chapters[chapterNo].tasks[taskNo] ? taskNo : 0;
 const key = (c,t) => c + ':' + t;
 const activeKey = () => key(chapterNo,taskNo);
-function updateProgress(showingQuiz = false) {
-  const completed = chapters.reduce((count, chapter, c) =>
-    count + chapter.tasks.filter((_, t) => progress[key(c,t)]?.solved).length, 0);
-  $('#progress').textContent = 'Решено ' + completed + ' из ' + total;
-  const done=path.reduce((n,c)=>n+chapters[c].tasks.filter((_,t)=>progress[key(c,t)]?.solved).length,0);
-  $('#sidebar h2').textContent='К защите · '+done+' из 22';
-  $('#open-quiz').setAttribute('aria-pressed', String(showingQuiz));
-  const count=c=>chapters[c].tasks.filter((_,t)=>progress[key(c,t)]?.solved).length;
-  $('#route').innerHTML=path.map((c,i)=>`<button data-chapter="${c}" class="${!showingQuiz&&c===chapterNo?'active':''}"><span>${names[i]}</span><small>${count(c)}/${chapters[c].tasks.length}</small></button>`).join('');
-  $('#stats').innerHTML=chapters.map((ch,c)=>`<button data-chapter="${c}">${escape(ch.title)} <small>${count(c)}/${ch.tasks.length}</small></button>`).join('');
-  $('#nav').innerHTML = chapters.map((chapter,c) => {
-    const count = chapter.tasks.filter((_,t) => progress[key(c,t)]?.solved).length;
-    if(path.includes(c)) return ""; return `<button data-chapter="${c}" ${c === chapterNo && !showingQuiz ? 'class="active" aria-current="true"' : ''}>
-      <span class="num">${String(c+1).padStart(2,'0')}</span>${escape(chapter.title)}
-      <small>${count}/${chapter.tasks.length}</small></button>`;
-  }).join('');
+function updateProgress() {
+  const count=chapters.reduce((n,ch,c)=>n+ch.tasks.filter((_,t)=>progress[key(c,t)]?.solved).length,0);
+  navigation(progress,study,currentView,count,total);
 }
+let queue=Promise.resolve();
+function runLesson(payload,stillHere){
+  const operation=queue.then(async()=>{
+    if(!stillHere())return {};
+    busy=true;
+    try{
+      const data=await request(payload);
+      if(data.error)throw Error(data.error);
+      return data;
+    }finally{busy=false;}
+  });
+  queue=operation.catch(()=>{});
+  return operation;
+}
+const showStudy=createClassroom({
+  state:study,progress,drafts,save,run:runLesson,output,update:updateProgress,
+  activate(){
+    currentView='study';save();updateProgress();
+    closeMenu();$('#profile').close();
+  }
+});
 function render() {
   currentView = 'course';
   save();
@@ -103,6 +113,8 @@ function render() {
   const nextChapter=routeIndex<0 ? chapters.findIndex((_,i)=>i>chapterNo&&!path.includes(i)) : path[routeIndex+1];
   const next = taskNo + 1 < chapter.tasks.length ? 'Следующая задача →' : 'Следующая тема →';
   $('#content').innerHTML = `
+    <div class="archive-tools"><button class="action secondary" id="to-lessons">К обучению</button>
+    <select aria-label="Дополнительные задачи" id="archive-select">${chapters.map((ch,c)=>`<option value="${c}" ${c===chapterNo?'selected':''}>${escape(ch.title)} · ${ch.tasks.filter((_,t)=>progress[key(c,t)]?.solved).length}/${ch.tasks.length}</option>`).join('')}</select></div>
     <div class="hero"><div class="eyebrow">${routeIndex<0?escape(chapter.lab):'К защите &nbsp; / &nbsp; '+names[routeIndex]}</div>
     <h1>${escape(chapter.title.replace('PL/pgSQL: ','').replace('ЛР 2.7 — ','').replace(/^./,x=>x.toUpperCase()))}</h1></div>
     <div class="actions numbers" aria-label="Задачи темы">${chapter.tasks.map((_,t)=>`<button class="action ${t===taskNo?'':'secondary'}" data-task="${t}" aria-pressed="${t===taskNo}">${t+1}${progress[key(chapterNo,t)]?.solved?' ✓':''}</button>`).join('')}</div>
@@ -153,6 +165,8 @@ function render() {
         <button class="action secondary" id="data">Показать</button><div class="result" id="dataout"></div>
       </details>
     </div></div>`;
+  $('#to-lessons').onclick=()=>showStudy();
+  $('#archive-select').onchange=e=>openArchive(Number(e.target.value));
   const editor = $('#sql');
   const starterButton = $('#use-starter');
   let assisted=false;
@@ -254,8 +268,8 @@ function renderQuiz() {
   save();
   updateProgress(true);
   $('#content').innerHTML = `
-    <div class="hero"><h1>Тест по теории<span>.</span></h1></div>
-    <p>Ответьте на все вопросы. Черновик и результат сохраняются в кабинете.</p>
+    <div class="hero"><h1>Тест по теории</h1></div>
+    <p>Ответь на все вопросы. Черновик и результат сохраняются автоматически.</p>
     <p id="quiz-best" class="muted">${quizBest === null ? '' : 'Лучший результат — ' + quizBest + ' из ' + questions.length + '.'}</p>
     <form id="quiz">
       ${questions.map(([prompt, options, correct], index) => `
@@ -324,7 +338,7 @@ function renderQuiz() {
     renderQuiz();
     window.scrollTo(0,0);
   };
-  $('#back-to-course').onclick = () => { render(); window.scrollTo(0,0); };
+  $('#back-to-course').onclick = () => showStudy();
 }
 function visualMarkup({caption,columns,rows,selectedColumn,selectedRows,note}) {
   const head = columns.map((col,i) => `<th scope="col" ${i === selectedColumn ? 'class="marked"' : ''}>${escape(col)}</th>`).join('');
@@ -355,7 +369,7 @@ function tableNames() {
 function feedback(target,message,type='') {
   $(target).innerHTML = `<div class="feedback ${type}">${escape(message)}</div>`;
 }
-function output(result) {
+function output(result,label='Результат') {
   const messages = result.messages.length
     ? '<h3>Сообщения</h3><pre>' + escape(result.messages.join('\n')) + '</pre>'
     : '';
@@ -363,14 +377,14 @@ function output(result) {
     const columns = table.fields.map(field => field.name);
     const head = columns.map(col => '<th>'+escape(col)+'</th>').join('');
     const rows = table.rows.slice(0,100).map(row =>
-      '<tr>'+columns.map(col => {
-        const value = row[col];
-        return '<td>'+escape(value instanceof Date ? value.toISOString().replace('T',' ').slice(0,19) : value)+'</td>';
+      '<tr>'+columns.map((col,i) => {
+        const value = Array.isArray(row)?row[i]:row[col];
+        return '<td>'+escape(value instanceof Date ? value.toISOString().replace('T',' ').slice(0,table.fields[i].dataTypeID===1082?10:19) : Array.isArray(value)?'{'+value.join(', ')+'}':value)+'</td>';
       }).join('')+'</tr>'
     ).join('');
     return '<table><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table><p class="muted">Строк: '+table.rows.length+(table.rows.length>100?' (показаны первые 100)':'')+'</p>';
   }).join('');
-  return (tables ? '<h3>Data Output</h3>' + tables : '') + messages
+  return (tables ? '<h3>'+escape(label)+'</h3>' + tables : '') + messages
     + (!tables && !messages ? '<p class="muted">Команда выполнена. Строк затронуто: '+result.affected+'</p>' : '');
 }
 async function run(payload,target,display) {
@@ -430,32 +444,29 @@ async function execute(checkAnswer,assembled) {
       }
     });
 }
+function openArchive(index=chapterNo) {
+  if(busy)return;
+  if(index!==chapterNo){
+    chapterNo=index;
+    taskNo=Math.max(0,chapters[index].tasks.findIndex((_,t)=>!progress[key(index,t)]?.solved));
+  }
+  $('#profile').close();closeMenu();render();window.scrollTo(0,0);
+}
 document.addEventListener('click', event => {
-  if (busy) return;
-  const chapter = event.target.closest('[data-chapter]');
-  const task = event.target.closest('[data-task]');
-  if (chapter) {
-    chapterNo=Number(chapter.dataset.chapter);
-    taskNo=Math.max(0,chapters[chapterNo].tasks.findIndex((_,t)=>!progress[key(chapterNo,t)]?.solved));
-    $('#profile').close(); closeMenu();
-  }
-  else if (task) {
-    event.preventDefault();
-    taskNo = Number(task.dataset.task);
-  }
-  else return;
-  render();
-  window.scrollTo(0,0);
+  const unit=event.target.closest('[data-unit]');
+  if(unit&&(!busy||currentView==='study'))return showStudy(unit.dataset.unit);
+  if(busy)return;
+  if(event.target.closest('[data-archive]'))return openArchive();
+  const task=event.target.closest('[data-task]');
+  if(!task)return;
+  event.preventDefault();
+  taskNo=Number(task.dataset.task);
+  render();window.scrollTo(0,0);
 });
+$('#archive').onclick=()=>openArchive();
 $('#open-quiz').onclick = () => {
   if (!busy) { closeMenu(); renderQuiz(); window.scrollTo(0,0); }
 };
-function selectChapter(index) {
-  if (chapterNo !== index) {
-    chapterNo = index;
-    taskNo = 0;
-  }
-}
 function closeMenu(){
   $('#sidebar').classList.remove('open');$('#menu').setAttribute('aria-expanded','false');
 }
@@ -465,14 +476,19 @@ $('#account').onclick=()=>{
   $('#profile').showModal();
 };
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});
-const linkedChapter = {'#lab-26':12,'#express-rgz': expressChapter, '#lab-27': lab27Chapter}[location.hash];
-if (Number.isInteger(linkedChapter) && linkedChapter !== -1) {
-  selectChapter(linkedChapter);
-  currentView = 'course';
-  history.replaceState(null, '', location.pathname + location.search);
+function openLink(){
+  const target=sectionById(location.hash.slice(1));
+  if(!target)return false;
+  history.replaceState(null,'',location.pathname+location.search);
+  showStudy(target.id);
+  return true;
 }
-if (currentView === 'quiz') renderQuiz();
-else render();
+window.addEventListener('hashchange',openLink);
+if(!openLink()){
+  if(currentView==='quiz')renderQuiz();
+  else if(currentView==='course')render();
+  else showStudy();
+}
 request({action:'version'}).then(({version,error}) => {
   $('#engine').textContent = version ? 'PostgreSQL ' + version + ' · PGlite' : error;
 }).catch(e => { $('#engine').textContent=e.message; });

@@ -1,7 +1,10 @@
-import { createEngine } from './engine.mjs';
+import { createEngine } from './engine.mjs?v=20261229c';
+import { capture, grade } from './grader.mjs';
 let engine;
 const seeds = new Map();
 const seedFiles = {
+  airline: ['airline.sql'],
+  cinema: ['cinema.sql'],
   air: ['air.sql'],
   notary: ['notary.sql'],
   defense: ['air.sql', 'defense.sql'],
@@ -33,6 +36,13 @@ self.onmessage = async ({data}) => {
       return;
     }
     const seed = await readSeed(schema);
+    if (action === 'lesson-check' || action === 'lesson-run') {
+      const result = action === 'lesson-check'
+        ? await grade(engine.db,seed,sql,data.task,schema)
+        : {actual:await capture(engine.db,seed,sql,{before:data.before})};
+      self.postMessage({id,...result});
+      return;
+    }
     const actual = await engine.attempt(sql, seed, check);
     let matches;
     let expectedTables;

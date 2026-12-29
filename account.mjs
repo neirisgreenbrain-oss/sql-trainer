@@ -92,9 +92,10 @@ export async function connect(){
     $('#workspace').hidden=false;
     $('#account').textContent='Гость';
     $('#logout').textContent='Войти или зарегистрироваться';
+    $('#stats').before($('#logout'));
     $('#logout').onclick=()=>{
       sessionStorage.removeItem(sessionKey);
-      location.assign(location.pathname+'?v=20261229b');
+      location.assign(location.pathname+'?v=20261229c');
     };
     $('#sync').onclick=()=>$('#account').click();
     if(!Object.keys(local).length) return {...old,chapterNo:12,taskNo:0,currentView:'course'};
@@ -104,10 +105,20 @@ export async function connect(){
   $('#legacy').hidden=!legacy;
   $('#legacy-count').textContent=Object.values(old.progress||{}).filter(x=>x.solved).length;
   let user;
-  if(token) try {user=await api('me')} catch {token=null}
+  if(token){
+    const link=$('#early-guest');
+    if(link){
+      const guestUrl=new URL(location.href);
+      guestUrl.searchParams.set('local','1');
+      link.href=guestUrl;link.hidden=false;
+      $('#starting').textContent='Проверяю вход в кабинет…';
+    }
+    try {user=await api('me')} catch {token=null}
+  }
   if(!user) {
+    $('#launch')?.remove();
     $('#gate').hidden=false;
-    const form=$('#auth');
+    const form=$('#auth'), problem=$('#problem'), submit=$('#submit');
     let register=legacy;
     function mode(){
       $('#login').setAttribute('aria-pressed',!register);
@@ -120,17 +131,20 @@ export async function connect(){
     $('#register').onclick=()=>{register=true;mode()};
     mode();
     user=await new Promise(resolve=>{
-      $('#guest').onclick=()=>resolve(null);
+      let leaving=false;
+      $('#guest').onclick=()=>{leaving=true;resolve(null)};
       form.onsubmit=async e=>{
         e.preventDefault();
-        $('#submit').disabled=true;
-        $('#problem').textContent='Подключаюсь…';
+        if(submit.disabled||leaving)return;
+        submit.disabled=true;
+        problem.textContent='Подключаюсь…';
         try{
           const data=await api(register?'register':'login',{name:$('#nickname').value,password:$('#password').value});
+          if(leaving)return;
           $('#password').value='';
           resolve(data);
-        } catch(e){$('#problem').textContent=e.message}
-        finally{$('#submit').disabled=false}
+        } catch(e){if(!leaving)problem.textContent=e.message}
+        finally{submit.disabled=false}
       };
     });
   }

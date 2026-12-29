@@ -49,7 +49,7 @@ export function createEngine() {
     await db.exec('ROLLBACK; DROP SCHEMA public CASCADE; CREATE SCHEMA public; SET search_path=public;');
     await db.exec(seed);
     const messages = [];
-    const output = await db.exec(sql, { onNotice: notice => messages.push(notice.message) });
+    const output = await db.exec(sql, { onNotice: notice => { if(messages.length<150 && !/^rehashing catalog cache/i.test(notice.message)) messages.push(notice.message); } });
     const orderedCheck = check?.startsWith('@ordered ');
     const lastResultCheck = check?.startsWith('@last ');
     const probe = orderedCheck || lastResultCheck ? check.slice(check.indexOf(' ') + 1) : check;
