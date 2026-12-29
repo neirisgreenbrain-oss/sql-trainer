@@ -6,7 +6,36 @@
 <title>SQL-практика · Подготовка к защите</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%228%22%20fill%3D%22%23354ccd%22%2F%3E%3Cpath%20d%3D%22m8%2010%205%205-5%205m8%201h8%22%20stroke%3D%22white%22%20fill%3D%22none%22%20stroke-width%3D%222.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E">
 <link rel="stylesheet" href="style.css?v=20261228">
-<link rel="stylesheet" href="study.css?v=20261229d">
+<script>
+(() => {
+  const key = 'sql.theme.v1';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  let choice;
+  try { choice = localStorage.getItem(key); } catch {}
+  function applyTheme() {
+    const dark = choice === 'dark' || (choice !== 'light' && system.matches);
+    root.dataset.theme = dark ? 'dark' : 'light';
+    for (const button of document.querySelectorAll('.theme')) {
+      button.setAttribute('aria-pressed', String(dark));
+      button.title = dark ? 'Включить светлую тему' : 'Включить тёмную тему';
+    }
+  }
+  applyTheme();
+  system.addEventListener('change', applyTheme);
+  document.addEventListener('DOMContentLoaded', () => {
+    for (const button of document.querySelectorAll('.theme')) {
+      button.addEventListener('click', () => {
+        choice = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        applyTheme();
+        try { localStorage.setItem(key, choice); } catch {}
+      });
+    }
+    applyTheme();
+  });
+})();
+</script>
+<link rel="stylesheet" href="study.css?v=20261229e">
 </head>
 <body>
 <div id="launch">
@@ -16,6 +45,7 @@
   <noscript>Разреши JavaScript для запуска учебной базы.</noscript>
 </div>
 <section id="gate" hidden>
+  <button type="button" class="theme" aria-label="Тёмная тема"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M21 13A9 9 0 0 1 11 3a7 7 0 0 0 10 10Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg></button>
   <div class="welcome">
     <div class="brand"><b>›_</b> SQL-практика</div>
     <h1>Подготовка <br>к защите</h1>
@@ -38,7 +68,7 @@
   </form>
 </section>
 <div id="workspace" hidden>
-<header><button id="menu" aria-expanded="false" aria-controls="sidebar">☰ Темы</button><div class="brand"><b>›_</b> SQL-практика</div><span id="engine">Запуск PostgreSQL…</span><button id="sync"></button><button id="account"></button></header>
+<header><button id="menu" aria-expanded="false" aria-controls="sidebar">☰ Темы</button><div class="brand"><b>›_</b> SQL-практика</div><span id="engine">Запуск PostgreSQL…</span><button id="sync"></button><button type="button" class="theme" aria-label="Тёмная тема"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M21 13A9 9 0 0 1 11 3a7 7 0 0 0 10 10Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg></button><button id="account"></button></header>
 <div id="layout">
 <aside id="sidebar">
   <h2>К защите</h2>
