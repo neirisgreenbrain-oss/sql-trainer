@@ -1,5 +1,5 @@
-import { createClassroom, navigation } from './classroom.mjs';
-import { sectionById } from './syllabus.mjs';
+import { createClassroom, navigation } from './classroom.mjs?v=20261229g';
+import { sectionById } from './syllabus.mjs?v=20261229g';
 import { parseCourse } from './course.mjs';
 import { examples, parseTheory, quickVisual, starterCode } from './theory.mjs';
 import { questions, scoreQuiz } from './quiz.mjs';
@@ -518,7 +518,7 @@ $('#account').onclick=()=>{
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});
 function openLink(){
   const target=sectionById(location.hash.slice(1));
-  if(!target)return false;
+  if(!target || (target.id==='express'&&!guided))return false;
   history.replaceState(null,'',location.pathname+location.search);
   if(guided)showStudy(target.id);
   else {

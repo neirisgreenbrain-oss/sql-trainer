@@ -25,6 +25,39 @@ export const sections=[
  section('windows','','Оконные функции',windows,windowTests),
  section('cinema','Билеты','Кинотеатр',cinema,cinemaTests,'cinema')
 ];
+// Express keeps its own drafts and marks. Reuse the tested SQL and grading rules.
+const sprint=[];
+function block(unit,minutes,steps){
+  const source=sections[unit];
+  for(const [number,limit,question,reply] of steps){
+    const lesson=source.learn[number-1];
+    sprint.push({...lesson,schema:source.schema,group:source.short+' · '+minutes+' мин',limit,oral:[question,reply]});
+  }
+}
+block(0,14,[
+  [7,3,'Что хранит обычное представление?','Определение запроса. При чтении VIEW запрос выполняется по текущим данным.'],
+  [14,4,'Зачем в этом блоке INTO и %TYPE?','INTO кладёт результат в переменную. %TYPE берёт тип указанного столбца. DO запускает блок один раз, RAISE NOTICE печатает сообщение.'],
+  [20,3,'Сколько веток IF может сработать?','Только первая истинная. Если таких нет, выполнится ELSE, если он задан.'],
+  [29,4,'Что находится в r на каждом проходе?','Одна очередная строка запроса. r.price — цена из этой строки.']
+]);
+block(1,21,[
+  [4,2,'Как вызвать функцию?','В выражении SELECT с аргументами в скобках. RETURNS задаёт тип результата.'],
+  [19,4,'Почему здесь SELECT * FROM?','Функция возвращает набор строк. RETURNS TABLE задаёт имена, типы и порядок столбцов, а $1 означает первый аргумент.'],
+  [20,3,'Почему нельзя ограничиться <= последняя дата?','Дата без времени означает полночь. Беру строго меньше начала следующих суток, чтобы включить весь вечер.'],
+  [21,3,'Когда подставляется DEFAULT?','Когда аргумент пропущен. При именованном вызове имя параметра стоит слева от =>.'],
+  [22,6,'Как перенести этот отчёт на вылеты?','Сначала напиши SELECT из flight с JOIN route по route_id. Фильтруй scheduled_departure. Затем оберни в функцию и согласуй столбцы с RETURNS TABLE.'],
+  [25,3,'Чем вызывают процедуру и что такое OUT?','Процедуру вызывают командой CALL. OUT — выходной параметр, через него процедура передаёт результат.']
+]);
+block(2,10,[
+  [5,3,'Как связать платёж с действием?','В notarial_act ключ act_id определяет действие. В payment поле act_id ссылается на него. Сумма сборов — federal_fee + regional_fee.'],
+  [6,4,'Почему пропадут неоплаченные действия при INNER JOIN?','У них нет пары в payment. LEFT JOIN сохраняет действие слева, а справа будут NULL. Проверяем payment_id IS NULL.'],
+  [12,3,'Чем WHERE отличается от HAVING?','WHERE фильтрует действия до группировки, HAVING отбирает группы после подсчёта.']
+]);
+const trial=[[0,0,5],[1,5,10],[2,0,5]].map(([unit,index,limit])=>{
+  const source=sections[unit];
+  return {...source.finals[index],schema:source.schema,limit,group:source.short};
+});
+sections.push(section('express','Экспресс','Защита за 65 минут',sprint,trial));
 export const sectionById=id=>sections.find(s=>s.id===id);
 export const topicKey=(s,mode,index)=> mode==='test'?'final:'+s.id+':'+s.finals[index].id:'lesson:'+s.id+':'+index;
 export const passed=(progress,s,mode,i)=>{

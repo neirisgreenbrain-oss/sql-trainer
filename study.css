@@ -319,3 +319,6 @@ body:has(dialog[open]){overflow:hidden}
 [data-theme=dark] .correct .action{background:#137154}
 [data-theme=dark] :is(#problem,.error){color:#ffb4a5}
 [data-theme=dark] :is(.error,.feedback.error){background:#48282e}
+
+.sprint-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:0 0 18px;font-size:14px;color:var(--muted)}
+.sprint-line strong{color:var(--teal)}

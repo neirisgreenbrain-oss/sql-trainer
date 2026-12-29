@@ -1,5 +1,5 @@
 import {explainSQL,recall} from './syntax.mjs';
-import {sections,sectionById,topicKey,passed,countDone,firstOpen,complete,names,labels} from './syllabus.mjs';
+import {sections,sectionById,topicKey,passed,countDone,firstOpen,complete,names,labels} from './syllabus.mjs?v=20261229g';
 
 const $=s=>document.querySelector(s);
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -32,15 +32,16 @@ const sqlCode=text=>mark(text,/--[^\n]*|'(?:''|[^'])*'|\b[A-Z][A-Z_]+\b|\$\$|\b\
   (word,raw)=>`<span class="${raw[0]==="'"?'literal':/^\d/.test(raw)?'number':raw.startsWith('--')?'comment':'keyword'}">${word}</span>`);
 
 export function navigation(progress,study,view,oldCount,oldTotal){
-  const rows=sections.map(s=>{
+  const ordered=[sectionById('express'),...sections.filter(s=>s.id!=='express')];
+  const rows=ordered.map(s=>{
     const current=view==='study'&&study.id===s.id;
     const done=countDone(progress,s,'test'),total=s.finals.length;
     return `<button data-unit="${s.id}" ${current?'class="active" aria-current="true"':''}>
       <span>${s.short?`<b>${s.short}</b>`:''}${escape(s.title)}</span>
       <small aria-label="Контроль ${done} из ${total}">${complete(progress,s)?tick():done+'/'+total}</small></button>`;
   });
-  $('#route').innerHTML=rows.slice(0,3).join('');
-  $('#nav').innerHTML=rows.slice(3).join('');
+  $('#route').innerHTML=rows.slice(0,4).join('');
+  $('#nav').innerHTML=rows.slice(4).join('');
   $('#open-quiz').setAttribute('aria-pressed',String(view==='quiz'));
   $('#archive').setAttribute('aria-pressed',String(view==='course'));
   $('#archive').innerHTML=`Дополнительные задачи <small>${oldCount}/${oldTotal}</small>`;
@@ -112,7 +113,7 @@ function openOutline(s,mode,index,progress,go){
     <div class="outline-body">${tasks.map((t,i)=>{
       const group=t.group&&tasks[i-1]?.group!==t.group?`<h3>${escape(t.group)}</h3>`:'';
       return group+`<button data-index="${i}" ${index===i?'aria-current="step"':''}>
-        <span class="line-no">${i+1}</span><span>${escape(t.title)}${t.source?`<span class="details-count">${escape(t.source)}</span>`:''}</span>
+        <span class="line-no">${i+1}</span><span>${escape(t.title)}${t.limit?' · '+t.limit+' мин':''}${t.source?`<span class="details-count">${escape(t.source)}</span>`:''}</span>
         ${passed(progress,s,mode,i)?tick():''}</button>`;
     }).join('')}</div>`;
   dialog.onclick=e=>{
@@ -195,7 +196,7 @@ function intro(s,mode,t){
     <p id="instruction">${rich(test?t.prompt:t.explain)}</p>
     ${test?'':sample(t)+explainCommands(t)}
     ${test?`<p class="honor">Контроль без подсказок. Реши все задачи раздела. Каждую проверим на двух наборах данных.</p>`:''}
-    ${schemaMarkup(s)}
+    ${schemaMarkup({schema:t.schema??s.schema})}
   </article>`;
 }
 function focusGap(editor){
@@ -280,6 +281,7 @@ export function createClassroom({state,progress,drafts,save,activate,update,run,
     index=index??pos[mode];
     if(!Number.isInteger(index)||!tasks[index])index=firstOpen(progress,s,mode);
     const t=tasks[index],key=topicKey(s,mode,index);
+    const schema=t.schema??s.schema;
     state.id=s.id;pos.mode=mode;pos[mode]=index;
     const go=(m,i)=>show(s.id,m,i);
     activate();
@@ -297,6 +299,8 @@ export function createClassroom({state,progress,drafts,save,activate,update,run,
           <button id="forward" aria-label="Вперёд" ${test&&index===tasks.length-1?'disabled':''}>${icon('next')}</button>
         </div>
       </div>
+      ${t.limit?`<div class="sprint-line"><strong>${test?t.group:t.group.split(' · ')[0]} · ${t.limit} мин на ${test?'задачу':'шаг'}</strong>
+        <span>${test?'Реши самостоятельно. Если застрял, переходи дальше и вернись в конце.':'45 мин на практику + 20 мин на контроль. Застрял на 2 минуты? Открой подсказку. После проверки ответь вслух.'}</span></div>`:''}
       <div class="columns">${intro(s,mode,t)}${workspace(t,test,drafts[key])}</div>
     </div>`;
     const editor=$('#sql'),feedback=$('#answer-feedback'),box=$('#result-box');
@@ -320,7 +324,7 @@ export function createClassroom({state,progress,drafts,save,activate,update,run,
       const left=s.finals.length-countDone(progress,s,'test');
       const message=ended?'Все задачи контроля решены.':test?`Осталось решить ${left} из ${s.finals.length}.`:rich(t.why);
       const label=ended?'Мой прогресс':test?'Следующая задача':index+1===tasks.length?'Перейти к контролю':'Дальше';
-      const oral=!test&&t.combine?recall[shortTitle(t)]:null;
+      const oral=t.oral??(!test&&t.combine?recall[shortTitle(t)]:null);
       feedback.innerHTML=`<div class="correct">
         <strong>${icon('done')}${ended?'Раздел пройден':revisit?'Зачтено ранее':'Верно!'}</strong>
         <p>${message}</p>
@@ -352,7 +356,7 @@ export function createClassroom({state,progress,drafts,save,activate,update,run,
 
 
     const query=(sql,check=false)=>run({
-      schema:s.schema,sql,before:t.before,
+      schema,sql,before:t.before,
       action:check?'lesson-check':'lesson-run',task:check?t:undefined
     },stillHere);
     const errBox=(target,error)=>{
@@ -380,7 +384,7 @@ export function createClassroom({state,progress,drafts,save,activate,update,run,
     const panel=$('#schema-panel'),select=$('#table-name'),preview=$('#preview');
     async function previewTable(){
       const name=select.value;
-      if(!names[s.schema].includes(name))return;
+      if(!names[schema].includes(name))return;
       preview.textContent='Загружаю таблицу…';
       try{
         const {actual}=await query(`SELECT attname,format_type(atttypid,atttypmod) FROM pg_attribute
